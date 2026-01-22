@@ -262,6 +262,8 @@ final class ControllerMapper {
     private var startPressed = false
     private var dpadUpPressed = false
     private var dpadDownPressed = false
+    private var voicePressed = false
+    private var selectPressed = false
     private let triggerThreshold: Float = 0.6
     private let debug: Bool
     private let diagnosticMode: Bool
@@ -367,12 +369,16 @@ final class ControllerMapper {
             self?.handleLeftShoulder(value: value, pressed: pressed)
         }
 
+        gamepad.buttonY.valueChangedHandler = { [weak self] _, value, pressed in
+            self?.handleVoiceInput(value: value, pressed: pressed)
+        }
+
         gamepad.buttonMenu.valueChangedHandler = { [weak self] _, _, _ in
             self?.handleStartButtonFromGamepad()
         }
 
         gamepad.buttonOptions?.valueChangedHandler = { [weak self] _, _, _ in
-            self?.handleStartButtonFromGamepad()
+            self?.handleSelectButtonFromGamepad()
         }
 
         gamepad.dpad.up.valueChangedHandler = { [weak self] _, _, _ in
@@ -387,7 +393,7 @@ final class ControllerMapper {
             gamepads.append(gamepad)
         }
 
-        print("Mapped: L2->Ctrl+Left, R2->Ctrl+Right, L1->Ctrl+F4, R1->Option+F1, Start->Return")
+        print("Mapped: L2->Ctrl+Left, R2->Ctrl+Right, L1->Ctrl+Shift+Tab, R1->Ctrl+Tab, Y->Option+F1, Start->Return, Select->Window Cycle")
         if diagnosticMode {
             print("Diagnostic: press \(diagnosticOrder[diagnosticIndex])")
         }
@@ -418,17 +424,22 @@ final class ControllerMapper {
         let l1Pressed = gamepad.leftShoulder.isPressed
         let r1Pressed = gamepad.rightShoulder.isPressed
         let startState = startButtonState(gamepad: gamepad)
+        let selectState = selectButtonState(gamepad: gamepad)
         let dpadState = dpadState(gamepad: gamepad)
+        let yPressed = gamepad.buttonY.isPressed
+        let yValue = gamepad.buttonY.value
 
-        if debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || startState.pressed || dpadState.upPressed || dpadState.downPressed) {
-            print("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) Start=\(startState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed)")
+        if debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed) {
+            print("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed)")
         }
 
         handleTrigger(value: leftValue, isLeft: true)
         handleTrigger(value: rightValue, isLeft: false)
         handleLeftShoulder(value: gamepad.leftShoulder.value, pressed: l1Pressed)
         handleRightShoulder(value: gamepad.rightShoulder.value, pressed: r1Pressed)
+        handleVoiceInput(value: yValue, pressed: yPressed)
         handleStartButton(value: startState.value, pressed: startState.pressed)
+        handleSelectButton(value: selectState.value, pressed: selectState.pressed)
         handleDpadUp(value: dpadState.upValue, pressed: dpadState.upPressed)
         handleDpadDown(value: dpadState.downValue, pressed: dpadState.downPressed)
     }
@@ -474,7 +485,7 @@ final class ControllerMapper {
             if debug {
                 print("Input: R1 pressed (value=\(value))")
             }
-            sendCombo(keyCode: 122, modifiers: [58], label: "R1 -> Option+F1", diagnosticKey: "R1")
+            sendCombo(keyCode: 48, modifiers: [59], label: "R1 -> Ctrl+Tab", diagnosticKey: "R1")
         } else {
             if debug && rightShoulderPressed {
                 print("Input: R1 released (value=\(value))")
@@ -490,18 +501,22 @@ final class ControllerMapper {
             if debug {
                 print("Input: L1 pressed (value=\(value))")
             }
-            if useCgs && skyLight.focusNextWindowInCurrentSpace(debug: debug) {
-                if debug {
-                    print("CGS focus next window: ok")
-                }
-            } else {
-                sendCombo(keyCode: 118, modifiers: [59], label: "L1 -> Ctrl+F4", diagnosticKey: "L1")
-            }
+            sendCombo(keyCode: 48, modifiers: [59, 56], label: "L1 -> Ctrl+Shift+Tab", diagnosticKey: "L1")
         } else {
             if debug && leftShoulderPressed {
                 print("Input: L1 released (value=\(value))")
             }
             leftShoulderPressed = false
+        }
+    }
+
+    private func handleVoiceInput(value: Float, pressed: Bool) {
+        if pressed || value > 0.5 {
+            guard !voicePressed else { return }
+            voicePressed = true
+            sendCombo(keyCode: 122, modifiers: [58], label: "Y -> Option+F1", diagnosticKey: "Y")
+        } else {
+            voicePressed = false
         }
     }
 
@@ -527,6 +542,34 @@ final class ControllerMapper {
         let pressed = menuPressed
         let value = menuValue
         return (pressed, value)
+    }
+
+    private func handleSelectButton(value: Float, pressed: Bool) {
+        if pressed || value > 0.5 {
+            selectPressed = true
+            return
+        }
+        guard selectPressed else { return }
+        selectPressed = false
+        if useCgs && skyLight.focusNextWindowInCurrentSpace(debug: debug) {
+            if debug {
+                print("CGS focus next window: ok")
+            }
+        } else {
+            sendCombo(keyCode: 118, modifiers: [59], label: "Select -> Ctrl+F4", diagnosticKey: "Select")
+        }
+    }
+
+    private func handleSelectButtonFromGamepad() {
+        guard let gamepad = gamepads.first else { return }
+        let state = selectButtonState(gamepad: gamepad)
+        handleSelectButton(value: state.value, pressed: state.pressed)
+    }
+
+    private func selectButtonState(gamepad: GCExtendedGamepad) -> (pressed: Bool, value: Float) {
+        let optionsPressed = gamepad.buttonOptions?.isPressed ?? false
+        let optionsValue = gamepad.buttonOptions?.value ?? 0
+        return (optionsPressed, optionsValue)
     }
 
     private func handleDpadUp(value: Float, pressed: Bool) {

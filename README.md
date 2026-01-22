@@ -1,18 +1,34 @@
-# Controller Mapper
+# MashDeck
 
-Minimal macOS tool that maps a Stadia controller to keyboard shortcuts.
+Menu bar macOS tool that maps a controller to keyboard shortcuts and system actions.
 
-## Mappings
+## Default Mappings
 
 - L2 -> Ctrl + Left (switch desktop left)
 - R2 -> Ctrl + Right (switch desktop right)
-- R1 -> Option + F1 (voice input shortcut)
+- L1 -> Ctrl + Shift + Tab
+- R1 -> Ctrl + Tab
+- X -> Cmd + Tab
+- Y -> Option + F1 (voice input shortcut)
+- Start -> Return
+- Select -> Window cycle (CGS or Ctrl + F4)
+- Dpad Up -> Arrow Up (on release)
+- Dpad Down -> Arrow Down (on release)
+- Right Stick Y -> Scroll (variable speed)
+
+Mappings are configurable from the menu bar: "Configure Mappings..."
 
 ## Build and Run
 
 ```sh
 swift build
 swift run controller-mapper
+```
+
+To build the app bundle and install to /Applications:
+
+```sh
+./scripts/build-app.sh
 ```
 
 ## Yabai Space Switching (Optional)
@@ -52,6 +68,13 @@ swift run controller-mapper --use-cgs --cgs-desktops-only
 ```
 
 This uses undocumented system APIs and may break with macOS updates.
+
+## Private API Notice
+
+MashDeck optionally uses private CGS/SkyLight APIs for space switching and window
+cycling when `--use-cgs` is enabled. These calls are undocumented by Apple and
+may break across macOS versions. The default behavior falls back to keyboard
+shortcuts if CGS is unavailable.
 
 ## Gamepad Polling
 

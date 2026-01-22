@@ -22,6 +22,7 @@ final class ControllerMapper {
     private let triggerPressThreshold: Float = 0.75
     private let triggerReleaseThreshold: Float = 0.45
     private let config: ControllerConfig
+    private let mappingStore: MappingStore
     private let yabaiPath: String?
     private let skyLight = SkyLight()
     private let diagnosticOrder: [String] = ["R2", "R1", "L2", "L1"]
@@ -30,8 +31,9 @@ final class ControllerMapper {
     private var hasPrintedControllerSummary = false
     private var isEnabled = true
 
-    init(config: ControllerConfig) {
+    init(config: ControllerConfig, mappingStore: MappingStore) {
         self.config = config
+        self.mappingStore = mappingStore
         self.yabaiPath = ControllerMapper.resolveYabaiPath()
     }
 
@@ -142,10 +144,13 @@ final class ControllerMapper {
             gamepads.append(gamepad)
         }
 
-        print("Mapped: L2->Ctrl+Left, R2->Ctrl+Right, L1->Ctrl+Shift+Tab, R1->Ctrl+Tab, X->Cmd+Tab, Y->Option+F1, Start->Return, Select->Window Cycle, RightStickY->Scroll")
+        let mappingSummary = mappingStore.mappingSummary()
+            .map { "\($0.label)->\($0.detail)" }
+            .joined(separator: ", ")
+        print("Mapped: \(mappingSummary)")
         if config.debug {
             print("Mappings:")
-            for descriptor in ControllerMappings.descriptors {
+            for descriptor in ControllerMappings.descriptors(using: mappingStore) {
                 print("  \(descriptor.label): \(descriptor.detail)")
             }
         }
@@ -213,9 +218,7 @@ final class ControllerMapper {
                 if config.debug {
                     print("Input: L2 pressed (value=\(value))")
                 }
-                if !switchSpace(direction: "prev") && !switchSpaceCgs(direction: "prev") {
-                    sendCombo(keyCode: 123, modifiers: [59], label: "L2 -> Ctrl+Left", diagnosticKey: "L2")
-                }
+                performAction(mappingStore.action(for: .l2), input: .l2, value: value)
             } else if value < triggerReleaseThreshold {
                 if config.debug && leftTriggerPressed {
                     print("Input: L2 released (value=\(value))")
@@ -228,9 +231,7 @@ final class ControllerMapper {
                 if config.debug {
                     print("Input: R2 pressed (value=\(value))")
                 }
-                if !switchSpace(direction: "next") && !switchSpaceCgs(direction: "next") {
-                    sendCombo(keyCode: 124, modifiers: [59], label: "R2 -> Ctrl+Right", diagnosticKey: "R2")
-                }
+                performAction(mappingStore.action(for: .r2), input: .r2, value: value)
             } else if value < triggerReleaseThreshold {
                 if config.debug && rightTriggerPressed {
                     print("Input: R2 released (value=\(value))")
@@ -248,7 +249,7 @@ final class ControllerMapper {
             if config.debug {
                 print("Input: R1 pressed (value=\(value))")
             }
-            sendCombo(keyCode: 48, modifiers: [59], label: "R1 -> Ctrl+Tab", diagnosticKey: "R1")
+            performAction(mappingStore.action(for: .r1), input: .r1, value: value)
         } else {
             if config.debug && rightShoulderPressed {
                 print("Input: R1 released (value=\(value))")
@@ -265,7 +266,7 @@ final class ControllerMapper {
             if config.debug {
                 print("Input: L1 pressed (value=\(value))")
             }
-            sendCombo(keyCode: 48, modifiers: [59, 56], label: "L1 -> Ctrl+Shift+Tab", diagnosticKey: "L1")
+            performAction(mappingStore.action(for: .l1), input: .l1, value: value)
         } else {
             if config.debug && leftShoulderPressed {
                 print("Input: L1 released (value=\(value))")
@@ -279,7 +280,7 @@ final class ControllerMapper {
         if pressed || value > 0.5 {
             guard !voicePressed else { return }
             voicePressed = true
-            sendCombo(keyCode: 122, modifiers: [58], label: "Y -> Option+F1", diagnosticKey: "Y")
+            performAction(mappingStore.action(for: .y), input: .y, value: value)
         } else {
             voicePressed = false
         }
@@ -293,7 +294,7 @@ final class ControllerMapper {
         }
         guard xPressed else { return }
         xPressed = false
-        sendCombo(keyCode: 48, modifiers: [55], label: "X -> Cmd+Tab", diagnosticKey: "X")
+        performAction(mappingStore.action(for: .x), input: .x, value: value)
     }
 
     private func handleStartButton(value: Float, pressed: Bool) {
@@ -304,7 +305,7 @@ final class ControllerMapper {
         }
         guard startPressed else { return }
         startPressed = false
-        sendCombo(keyCode: 36, modifiers: [], label: "Start -> Return", diagnosticKey: "Start")
+        performAction(mappingStore.action(for: .start), input: .start, value: value)
     }
 
     private func handleStartButtonFromGamepad() {
@@ -329,13 +330,7 @@ final class ControllerMapper {
         }
         guard selectPressed else { return }
         selectPressed = false
-        if config.useCgs && skyLight.focusNextWindowInCurrentSpace(debug: config.debug) {
-            if config.debug {
-                print("CGS focus next window: ok")
-            }
-        } else {
-            sendCombo(keyCode: 118, modifiers: [59], label: "Select -> Ctrl+F4", diagnosticKey: "Select")
-        }
+        performAction(mappingStore.action(for: .select), input: .select, value: value)
     }
 
     private func handleSelectButtonFromGamepad() {
@@ -358,7 +353,7 @@ final class ControllerMapper {
         }
         guard dpadUpPressed else { return }
         dpadUpPressed = false
-        sendCombo(keyCode: 126, modifiers: [], label: "Dpad Up -> Arrow Up", diagnosticKey: "DpadUp")
+        performAction(mappingStore.action(for: .dpadUp), input: .dpadUp, value: value)
     }
 
     private func handleDpadDown(value: Float, pressed: Bool) {
@@ -369,11 +364,12 @@ final class ControllerMapper {
         }
         guard dpadDownPressed else { return }
         dpadDownPressed = false
-        sendCombo(keyCode: 125, modifiers: [], label: "Dpad Down -> Arrow Down", diagnosticKey: "DpadDown")
+        performAction(mappingStore.action(for: .dpadDown), input: .dpadDown, value: value)
     }
 
     private func handleRightStickScroll(value: Float) {
         guard isEnabled else { return }
+        guard mappingStore.action(for: .rightStickY) == .scrollY else { return }
         if abs(value) < scrollDeadzone { return }
         let scaled = Int32(value * Float(scrollMaxStep))
         if scaled != 0 {
@@ -427,6 +423,50 @@ final class ControllerMapper {
         guard let source = CGEventSource(stateID: .hidSystemState) else { return }
         let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: deltaY, wheel2: 0, wheel3: 0)
         event?.post(tap: .cghidEventTap)
+    }
+
+    private func performAction(_ action: ControlAction, input: ControlInput, value: Float) {
+        guard isEnabled else { return }
+        switch action {
+        case .spaceLeft:
+            if !switchSpace(direction: "prev") && !switchSpaceCgs(direction: "prev") {
+                sendCombo(keyCode: 123, modifiers: [59], label: "\(input.label) -> Ctrl+Left", diagnosticKey: input.label)
+            }
+        case .spaceRight:
+            if !switchSpace(direction: "next") && !switchSpaceCgs(direction: "next") {
+                sendCombo(keyCode: 124, modifiers: [59], label: "\(input.label) -> Ctrl+Right", diagnosticKey: input.label)
+            }
+        case .ctrlTab:
+            sendCombo(keyCode: 48, modifiers: [59], label: "\(input.label) -> Ctrl+Tab", diagnosticKey: input.label)
+        case .ctrlShiftTab:
+            sendCombo(keyCode: 48, modifiers: [59, 56], label: "\(input.label) -> Ctrl+Shift+Tab", diagnosticKey: input.label)
+        case .cmdTab:
+            sendCombo(keyCode: 48, modifiers: [55], label: "\(input.label) -> Cmd+Tab", diagnosticKey: input.label)
+        case .optionF1:
+            sendCombo(keyCode: 122, modifiers: [58], label: "\(input.label) -> Option+F1", diagnosticKey: input.label)
+        case .returnKey:
+            sendCombo(keyCode: 36, modifiers: [], label: "\(input.label) -> Return", diagnosticKey: input.label)
+        case .windowCycle:
+            if config.useCgs && skyLight.focusNextWindowInCurrentSpace(debug: config.debug) {
+                if config.debug {
+                    print("CGS focus next window: ok")
+                }
+            } else {
+                sendCombo(keyCode: 118, modifiers: [59], label: "\(input.label) -> Ctrl+F4", diagnosticKey: input.label)
+            }
+        case .arrowUp:
+            sendCombo(keyCode: 126, modifiers: [], label: "\(input.label) -> Arrow Up", diagnosticKey: input.label)
+        case .arrowDown:
+            sendCombo(keyCode: 125, modifiers: [], label: "\(input.label) -> Arrow Down", diagnosticKey: input.label)
+        case .scrollY:
+            if abs(value) < scrollDeadzone { return }
+            let scaled = Int32(value * Float(scrollMaxStep))
+            if scaled != 0 {
+                sendScroll(deltaY: scaled)
+            }
+        case .none:
+            break
+        }
     }
 
     private func switchSpace(direction: String) -> Bool {
@@ -536,7 +576,8 @@ var menuBarDelegate: AnyObject?
 let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
 let useAppDefaults = isAppBundle && !arguments.contains("--no-app-defaults")
 let config = ControllerConfig.fromArguments(appDefaults: useAppDefaults)
-let mapper = ControllerMapper(config: config)
+let mappingStore = MappingStore()
+let mapper = ControllerMapper(config: config, mappingStore: mappingStore)
 let useMenuBar = arguments.contains("--menu-bar") || (isAppBundle && !arguments.contains("--no-menu-bar"))
 
 if useMenuBar {
@@ -544,20 +585,22 @@ if useMenuBar {
     app.setActivationPolicy(.accessory)
     final class AppDelegate: NSObject, NSApplicationDelegate {
         private let mapper: ControllerMapper
+        private let mappingStore: MappingStore
         private var menuApp: MenuBarApp?
 
-        init(mapper: ControllerMapper) {
+        init(mapper: ControllerMapper, mappingStore: MappingStore) {
             self.mapper = mapper
+            self.mappingStore = mappingStore
         }
 
         func applicationDidFinishLaunching(_ notification: Notification) {
-            let menuApp = MenuBarApp(mapper: mapper)
+            let menuApp = MenuBarApp(mapper: mapper, mappingStore: mappingStore)
             menuApp.start()
             self.menuApp = menuApp
         }
     }
 
-    let appDelegate = AppDelegate(mapper: mapper)
+    let appDelegate = AppDelegate(mapper: mapper, mappingStore: mappingStore)
     menuBarDelegate = appDelegate
     app.delegate = appDelegate
     app.run()

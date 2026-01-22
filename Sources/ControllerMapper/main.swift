@@ -16,6 +16,8 @@ final class ControllerMapper {
     private var voicePressed = false
     private var selectPressed = false
     private var xPressed = false
+    private let scrollDeadzone: Float = 0.2
+    private let scrollMaxStep: Int32 = 30
     private let triggerThreshold: Float = 0.6
     private let debug: Bool
     private let diagnosticMode: Bool
@@ -149,7 +151,7 @@ final class ControllerMapper {
             gamepads.append(gamepad)
         }
 
-        print("Mapped: L2->Ctrl+Left, R2->Ctrl+Right, L1->Ctrl+Shift+Tab, R1->Ctrl+Tab, X->Cmd+Tab, Y->Option+F1, Start->Return, Select->Window Cycle")
+        print("Mapped: L2->Ctrl+Left, R2->Ctrl+Right, L1->Ctrl+Shift+Tab, R1->Ctrl+Tab, X->Cmd+Tab, Y->Option+F1, Start->Return, Select->Window Cycle, RightStickY->Scroll")
         if diagnosticMode {
             print("Diagnostic: press \(diagnosticOrder[diagnosticIndex])")
         }
@@ -186,9 +188,10 @@ final class ControllerMapper {
         let yValue = gamepad.buttonY.value
         let xPressed = gamepad.buttonX.isPressed
         let xValue = gamepad.buttonX.value
+        let rightStickY = gamepad.rightThumbstick.yAxis.value
 
-        if debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed) {
-            print("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed)")
+        if debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed || abs(rightStickY) > scrollDeadzone) {
+            print("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed) RightY=\(rightStickY)")
         }
 
         handleTrigger(value: leftValue, isLeft: true)
@@ -201,6 +204,7 @@ final class ControllerMapper {
         handleSelectButton(value: selectState.value, pressed: selectState.pressed)
         handleDpadUp(value: dpadState.upValue, pressed: dpadState.upPressed)
         handleDpadDown(value: dpadState.downValue, pressed: dpadState.downPressed)
+        handleRightStickScroll(value: rightStickY)
     }
 
     private func handleTrigger(value: Float, isLeft: Bool) {
@@ -361,6 +365,14 @@ final class ControllerMapper {
         sendCombo(keyCode: 125, modifiers: [], label: "Dpad Down -> Arrow Down", diagnosticKey: "DpadDown")
     }
 
+    private func handleRightStickScroll(value: Float) {
+        if abs(value) < scrollDeadzone { return }
+        let scaled = Int32(value * Float(scrollMaxStep))
+        if scaled != 0 {
+            sendScroll(deltaY: scaled)
+        }
+    }
+
     private func handleDpadFromGamepad() {
         guard let gamepad = gamepads.first else { return }
         let state = dpadState(gamepad: gamepad)
@@ -400,6 +412,12 @@ final class ControllerMapper {
         if diagnosticMode {
             advanceDiagnostic(expected: diagnosticKey)
         }
+    }
+
+    private func sendScroll(deltaY: Int32) {
+        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+        let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: deltaY, wheel2: 0, wheel3: 0)
+        event?.post(tap: .cghidEventTap)
     }
 
     private func switchSpace(direction: String) -> Bool {

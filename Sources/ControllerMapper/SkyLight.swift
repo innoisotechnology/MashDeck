@@ -39,14 +39,14 @@ final class SkyLight {
               let getCurrentSpace
         else {
             if debug {
-                print("CGS unavailable; missing symbols.")
+                AppLog.shared.log("CGS unavailable; missing symbols.", level: .warning)
             }
             return false
         }
 
         guard let displayUUID = mainDisplayUUID() else {
             if debug {
-                print("CGS failed to get display UUID.")
+                AppLog.shared.log("CGS failed to get display UUID.", level: .warning)
             }
             return false
         }
@@ -54,7 +54,7 @@ final class SkyLight {
         let conn = mainConnectionID()
         guard let spacesInfo = copyManagedDisplaySpaces(conn) as? [[String: Any]] else {
             if debug {
-                print("CGS failed to read managed display spaces.")
+                AppLog.shared.log("CGS failed to read managed display spaces.", level: .warning)
             }
             return false
         }
@@ -63,14 +63,14 @@ final class SkyLight {
             ($0["Display Identifier"] as? String) == displayUUID
         }) else {
             if debug {
-                print("CGS display info not found for UUID.")
+                AppLog.shared.log("CGS display info not found for UUID.", level: .warning)
             }
             return false
         }
 
         guard let spaces = displayInfo["Spaces"] as? [[String: Any]] else {
             if debug {
-                print("CGS spaces list not found.")
+                AppLog.shared.log("CGS spaces list not found.", level: .warning)
             }
             return false
         }
@@ -85,21 +85,21 @@ final class SkyLight {
         let current = getCurrentSpace(conn, displayUUID as CFString)
         let spaceIDs = filteredSpaces.compactMap { spaceID(from: $0) }
         if debug {
-            print("CGS current space: \(current)")
-            print("CGS space types: \(filteredSpaces.compactMap { spaceType(from: $0) })")
-            print("CGS spaces: \(spaceIDs)")
+            AppLog.shared.log("CGS current space: \(current)", level: .debug)
+            AppLog.shared.log("CGS space types: \(filteredSpaces.compactMap { spaceType(from: $0) })", level: .debug)
+            AppLog.shared.log("CGS spaces: \(spaceIDs)", level: .debug)
         }
 
         guard let currentIndex = spaceIDs.firstIndex(of: current) else {
             if debug {
-                print("CGS current space not found in list.")
+                AppLog.shared.log("CGS current space not found in list.", level: .warning)
             }
             return false
         }
 
         if spaceIDs.count < 2 {
             if debug {
-                print("CGS only one space available.")
+                AppLog.shared.log("CGS only one space available.", level: .debug)
             }
             return false
         }
@@ -111,7 +111,7 @@ final class SkyLight {
             targetIndex = 0
         }
         if debug {
-            print("CGS target index \(targetIndex) of \(spaceIDs.count)")
+            AppLog.shared.log("CGS target index \(targetIndex) of \(spaceIDs.count)", level: .debug)
         }
 
         setCurrentSpace(conn, displayUUID as CFString, spaceIDs[targetIndex])
@@ -125,14 +125,14 @@ final class SkyLight {
               let orderWindow
         else {
             if debug {
-                print("CGS window focus unavailable; missing symbols.")
+                AppLog.shared.log("CGS window focus unavailable; missing symbols.", level: .warning)
             }
             return false
         }
 
         guard let displayUUID = mainDisplayUUID() else {
             if debug {
-                print("CGS failed to get display UUID.")
+                AppLog.shared.log("CGS failed to get display UUID.", level: .warning)
             }
             return false
         }
@@ -142,7 +142,7 @@ final class SkyLight {
 
         guard let windowInfoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             if debug {
-                print("CGS failed to read window list.")
+                AppLog.shared.log("CGS failed to read window list.", level: .warning)
             }
             return false
         }
@@ -162,7 +162,7 @@ final class SkyLight {
 
         if candidates.isEmpty {
             if debug {
-                print("CGS no window candidates found.")
+                AppLog.shared.log("CGS no window candidates found.", level: .debug)
             }
             return false
         }
@@ -170,7 +170,7 @@ final class SkyLight {
         let windowIDs = candidates.map { NSNumber(value: $0.id) } as CFArray
         guard let spacesForWindows = copySpacesForWindows(conn, 0x7, windowIDs) as? [NSArray] else {
             if debug {
-                print("CGS failed to map windows to spaces.")
+                AppLog.shared.log("CGS failed to map windows to spaces.", level: .warning)
             }
             return false
         }
@@ -189,16 +189,16 @@ final class SkyLight {
         }
 
         if debug {
-            print("CGS windows in space \(currentSpace):")
+            AppLog.shared.log("CGS windows in space \(currentSpace):", level: .debug)
             for (idx, window) in windowsInSpace.enumerated() {
                 let title = window.title.isEmpty ? "(untitled)" : window.title
-                print("  [\(idx)] id=\(window.id) pid=\(window.pid) owner=\(window.owner) title=\(title)")
+                AppLog.shared.log("  [\(idx)] id=\(window.id) pid=\(window.pid) owner=\(window.owner) title=\(title)", level: .debug)
             }
         }
 
         guard windowsInSpace.count > 1 else {
             if debug {
-                print("CGS only one window in space.")
+                AppLog.shared.log("CGS only one window in space.", level: .debug)
             }
             return false
         }

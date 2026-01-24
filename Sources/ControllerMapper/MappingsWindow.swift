@@ -2,16 +2,19 @@ import AppKit
 import UniformTypeIdentifiers
 
 final class MappingsWindowController: NSWindowController {
-    private static let defaultSize = NSSize(width: 900, height: 760)
-    private static let minimumSize = NSSize(width: 800, height: 640)
+    private static let defaultSize = NSSize(width: 1000, height: 800)
+    private static let minimumSize = NSSize(width: 900, height: 700)
 
     init(store: MappingStore) {
         let viewController = MappingsViewController(store: store)
         let window = NSWindow(contentViewController: viewController)
-        window.title = "MashDeck Mappings"
-        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.title = ""
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
         window.setContentSize(Self.defaultSize)
         window.minSize = Self.minimumSize
+        window.backgroundColor = MashDeckDesign.Colors.backgroundPrimary
         window.center()
         super.init(window: window)
     }
@@ -54,6 +57,9 @@ final class MappingsTabViewController: NSViewController {
 
     override func loadView() {
         scrollView.hasVerticalScroller = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.drawsBackground = false
+        scrollView.backgroundColor = .clear
         scrollView.documentView = stack
         stack.translatesAutoresizingMaskIntoConstraints = true
         view = scrollView
@@ -68,6 +74,8 @@ final class MappingsTabViewController: NSViewController {
         stack.frame = NSRect(x: 0, y: 0, width: width, height: height)
     }
 }
+
+// MARK: - Radial Config Preview (Redesigned)
 
 final class RadialConfigPreview: NSView {
     var slots: [RadialMenuSlot] = [] {
@@ -89,43 +97,194 @@ final class RadialConfigPreview: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
         let bounds = self.bounds
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        let outerRadius = min(bounds.width, bounds.height) * 0.45
-        let innerRadius = outerRadius * 0.2
+        let outerRadius = min(bounds.width, bounds.height) * 0.44
+        let innerRadius = outerRadius * 0.25
 
-        NSColor(calibratedWhite: 0.08, alpha: 0.08).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 16, yRadius: 16).fill()
+        // Background
+        drawBackground(context: context, bounds: bounds, center: center, radius: outerRadius)
 
-        for slot in slots {
-            let centerAngle = slot.direction.angleRadians
-            let startAngle = (centerAngle - (.pi / 8)) * 180 / .pi
-            let endAngle = (centerAngle + (.pi / 8)) * 180 / .pi
-            let path = NSBezierPath()
-            path.move(to: center)
-            path.appendArc(withCenter: center, radius: outerRadius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
-            path.close()
-
-            let isSelected = slot.direction == selectedDirection
-            let baseColor = slot.color ?? NSColor.systemTeal
-            let fillColor = isSelected ? baseColor.withAlphaComponent(0.85) : baseColor.withAlphaComponent(0.6)
-            fillColor.setFill()
-            path.fill()
-
-            NSColor(calibratedWhite: 0.18, alpha: 0.9).setStroke()
-            path.lineWidth = 1
-            path.stroke()
-
-            let labelRadius = outerRadius * 0.68
-            let labelPoint = CGPoint(
-                x: center.x + cos(centerAngle) * labelRadius,
-                y: center.y + sin(centerAngle) * labelRadius
-            )
-            drawSlotLabel(slot, at: labelPoint, isSelected: isSelected)
+        // Draw segments
+        for (index, slot) in slots.enumerated() {
+            drawSegment(context: context, slot: slot, index: index, center: center, innerRadius: innerRadius, outerRadius: outerRadius)
         }
 
-        NSColor(calibratedWhite: 0.12, alpha: 0.9).setFill()
-        NSBezierPath(ovalIn: CGRect(x: center.x - innerRadius, y: center.y - innerRadius, width: innerRadius * 2, height: innerRadius * 2)).fill()
+        // Center hub
+        drawCenterHub(context: context, center: center, radius: innerRadius)
+    }
+
+    private func drawBackground(context: CGContext, bounds: CGRect, center: CGPoint, radius: CGFloat) {
+        // Outer glow
+        let glowColors = [
+            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.0).cgColor,
+            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.05).cgColor,
+            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.0).cgColor
+        ]
+        let glowGradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: glowColors as CFArray,
+            locations: [0.0, 0.6, 1.0]
+        )!
+        context.drawRadialGradient(
+            glowGradient,
+            startCenter: center,
+            startRadius: radius * 0.8,
+            endCenter: center,
+            endRadius: radius + 20,
+            options: []
+        )
+
+        // Background circle
+        let bgPath = CGMutablePath()
+        bgPath.addEllipse(in: CGRect(
+            x: center.x - radius - 5,
+            y: center.y - radius - 5,
+            width: (radius + 5) * 2,
+            height: (radius + 5) * 2
+        ))
+        context.addPath(bgPath)
+        context.setFillColor(MashDeckDesign.Colors.backgroundSecondary.cgColor)
+        context.fillPath()
+
+        // Grid pattern
+        drawGridPattern(context: context, center: center, radius: radius)
+    }
+
+    private func drawGridPattern(context: CGContext, center: CGPoint, radius: CGFloat) {
+        context.saveGState()
+
+        let clipPath = CGMutablePath()
+        clipPath.addEllipse(in: CGRect(
+            x: center.x - radius,
+            y: center.y - radius,
+            width: radius * 2,
+            height: radius * 2
+        ))
+        context.addPath(clipPath)
+        context.clip()
+
+        context.setStrokeColor(NSColor.white.withAlphaComponent(0.03).cgColor)
+        context.setLineWidth(0.5)
+
+        let spacing: CGFloat = 16
+        let bounds = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+        for x in stride(from: bounds.minX, to: bounds.maxX, by: spacing) {
+            context.move(to: CGPoint(x: x, y: bounds.minY))
+            context.addLine(to: CGPoint(x: x, y: bounds.maxY))
+        }
+        for y in stride(from: bounds.minY, to: bounds.maxY, by: spacing) {
+            context.move(to: CGPoint(x: bounds.minX, y: y))
+            context.addLine(to: CGPoint(x: bounds.maxX, y: y))
+        }
+        context.strokePath()
+        context.restoreGState()
+    }
+
+    private func drawSegment(context: CGContext, slot: RadialMenuSlot, index: Int, center: CGPoint, innerRadius: CGFloat, outerRadius: CGFloat) {
+        let isSelected = slot.direction == selectedDirection
+        let segmentAngle: CGFloat = .pi / 4
+        let gap: CGFloat = 2 / outerRadius
+        let startAngle = slot.direction.angleRadians - segmentAngle / 2 + gap
+        let endAngle = slot.direction.angleRadians + segmentAngle / 2 - gap
+
+        // Create segment path
+        let path = CGMutablePath()
+        path.addArc(center: center, radius: outerRadius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
+        path.addArc(center: center, radius: innerRadius, startAngle: endAngle, endAngle: startAngle, clockwise: true)
+        path.closeSubpath()
+
+        // Get color
+        let baseColor = slot.color ?? MashDeckDesign.Colors.radialSlotColors[index % MashDeckDesign.Colors.radialSlotColors.count]
+        let fillAlpha: CGFloat = isSelected ? 0.85 : 0.5
+        let fillColor = baseColor.withAlphaComponent(fillAlpha)
+
+        // Fill with gradient
+        context.saveGState()
+        context.addPath(path)
+        context.clip()
+
+        let gradientColors = [
+            fillColor.cgColor,
+            fillColor.blended(withFraction: 0.4, of: MashDeckDesign.Colors.backgroundDeep)?.cgColor ?? fillColor.cgColor
+        ]
+        let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: gradientColors as CFArray,
+            locations: [0.0, 1.0]
+        )!
+
+        let gradientStart = CGPoint(
+            x: center.x + cos(slot.direction.angleRadians) * innerRadius,
+            y: center.y + sin(slot.direction.angleRadians) * innerRadius
+        )
+        let gradientEnd = CGPoint(
+            x: center.x + cos(slot.direction.angleRadians) * outerRadius,
+            y: center.y + sin(slot.direction.angleRadians) * outerRadius
+        )
+        context.drawLinearGradient(gradient, start: gradientStart, end: gradientEnd, options: [])
+        context.restoreGState()
+
+        // Border
+        context.addPath(path)
+        let borderColor = isSelected ? baseColor : MashDeckDesign.Colors.borderMedium
+        context.setStrokeColor(borderColor.cgColor)
+        context.setLineWidth(isSelected ? 2 : 1)
+        context.strokePath()
+
+        // Selected glow
+        if isSelected {
+            context.saveGState()
+            let glowPath = CGMutablePath()
+            glowPath.addArc(center: center, radius: outerRadius + 3, startAngle: startAngle - 0.03, endAngle: endAngle + 0.03, clockwise: false)
+            context.addPath(glowPath)
+            context.setStrokeColor(baseColor.withAlphaComponent(0.5).cgColor)
+            context.setLineWidth(4)
+            context.strokePath()
+            context.restoreGState()
+        }
+
+        // Content
+        let contentRadius = (innerRadius + outerRadius) / 2
+        let contentPoint = CGPoint(
+            x: center.x + cos(slot.direction.angleRadians) * contentRadius,
+            y: center.y + sin(slot.direction.angleRadians) * contentRadius
+        )
+        drawSlotLabel(slot, at: contentPoint, isSelected: isSelected)
+    }
+
+    private func drawCenterHub(context: CGContext, center: CGPoint, radius: CGFloat) {
+        let hubPath = CGMutablePath()
+        hubPath.addEllipse(in: CGRect(
+            x: center.x - radius,
+            y: center.y - radius,
+            width: radius * 2,
+            height: radius * 2
+        ))
+
+        // Gradient fill
+        let hubColors = [
+            MashDeckDesign.Colors.backgroundTertiary.cgColor,
+            MashDeckDesign.Colors.backgroundSecondary.cgColor
+        ]
+        let hubGradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: hubColors as CFArray,
+            locations: [0.0, 1.0]
+        )!
+
+        context.saveGState()
+        context.addPath(hubPath)
+        context.clip()
+        context.drawRadialGradient(hubGradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius, options: [])
+        context.restoreGState()
+
+        // Border
+        context.addPath(hubPath)
+        context.setStrokeColor(MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.4).cgColor)
+        context.setLineWidth(1.5)
+        context.strokePath()
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -134,41 +293,41 @@ final class RadialConfigPreview: NSView {
         let dx = point.x - center.x
         let dy = point.y - center.y
         let radius = hypot(dx, dy)
-        let outerRadius = min(bounds.width, bounds.height) * 0.45
-        if radius < outerRadius * 0.2 || radius > outerRadius * 1.05 { return }
+        let outerRadius = min(bounds.width, bounds.height) * 0.44
+        if radius < outerRadius * 0.25 || radius > outerRadius * 1.05 { return }
         if let direction = RadialDirection.from(x: dx, y: dy) {
             onSelect?(direction)
         }
     }
 
     private func drawSlotLabel(_ slot: RadialMenuSlot, at point: CGPoint, isSelected: Bool) {
-        let textColor = isSelected ? NSColor.white : NSColor(calibratedWhite: 0.92, alpha: 0.95)
+        let textColor = isSelected ? NSColor.white : MashDeckDesign.Colors.textPrimary
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
 
         if let imagePath = slot.imagePath, !imagePath.isEmpty, let image = NSImage(contentsOfFile: imagePath) {
-            let imageRect = CGRect(x: point.x - 12, y: point.y - 4, width: 24, height: 24)
+            let imageRect = CGRect(x: point.x - 14, y: point.y - 2, width: 28, height: 28)
             image.draw(in: imageRect)
         }
 
         let icon = slot.icon.trimmingCharacters(in: .whitespacesAndNewlines)
         if !icon.isEmpty {
             let iconAttributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 16, weight: .regular),
+                .font: MashDeckDesign.Typography.icon(size: 18),
                 .foregroundColor: textColor,
                 .paragraphStyle: paragraph
             ]
-            let iconRect = CGRect(x: point.x - 20, y: point.y - 6, width: 40, height: 18)
+            let iconRect = CGRect(x: point.x - 22, y: point.y - 4, width: 44, height: 22)
             icon.draw(in: iconRect, withAttributes: iconAttributes)
         }
 
         let labelAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
-            .foregroundColor: textColor,
+            .font: MashDeckDesign.Typography.caption(size: 10),
+            .foregroundColor: textColor.withAlphaComponent(0.9),
             .paragraphStyle: paragraph
         ]
         let label = slot.displayLabel
-        let labelRect = CGRect(x: point.x - 36, y: point.y - 20, width: 72, height: 20)
+        let labelRect = CGRect(x: point.x - 40, y: point.y - 22, width: 80, height: 18)
         label.draw(in: labelRect, withAttributes: labelAttributes)
     }
 }
@@ -187,23 +346,37 @@ private enum MappingKind: String {
     var title: String {
         switch self {
         case .combo:
-            return "Combo"
+            return "Key Combo"
         case .spaceLeft:
-            return "Space Left (system)"
+            return "Space Left"
         case .spaceRight:
-            return "Space Right (system)"
+            return "Space Right"
         case .windowCycle:
-            return "Window Cycle (system)"
+            return "Window Cycle"
         case .toggleEnabled:
-            return "Toggle Enable/Disable"
+            return "Toggle Enable"
         case .radialMenu:
             return "Radial Menu"
         case .command:
-            return "Command (terminal)"
+            return "Shell Command"
         case .scrollY:
-            return "Scroll (variable speed)"
+            return "Scroll"
         case .none:
             return "None"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .combo: return ""
+        case .spaceLeft: return ""
+        case .spaceRight: return ""
+        case .windowCycle: return ""
+        case .toggleEnabled: return ""
+        case .radialMenu: return ""
+        case .command: return ""
+        case .scrollY: return ""
+        case .none: return ""
         }
     }
 }
@@ -222,7 +395,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     private var radialPendingIcons: [RadialDirection: String] = [:]
     private var radialPendingColors: [RadialDirection: NSColor] = [:]
     private var radialPendingImagePaths: [RadialDirection: String] = [:]
-    private var saveButton: NSButton?
+    private var saveButton: GlowButton?
     private weak var tabViewController: NSTabViewController?
     private weak var radialStack: NSStackView?
     private var radialEditorControls: RowControls?
@@ -273,87 +446,218 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
 
     override func loadView() {
         let container = NSView()
+        container.wantsLayer = true
+        container.layer?.backgroundColor = MashDeckDesign.Colors.backgroundPrimary.cgColor
         container.translatesAutoresizingMaskIntoConstraints = false
 
+        // Header
+        let headerView = buildHeader()
+        headerView.translatesAutoresizingMaskIntoConstraints = false
+
+        // Tab view
         let tabViewController = NSTabViewController()
+        tabViewController.tabStyle = .segmentedControlOnTop
         self.tabViewController = tabViewController
 
-        let controllerStack = NSStackView()
-        controllerStack.orientation = .vertical
-        controllerStack.spacing = 14
-        controllerStack.translatesAutoresizingMaskIntoConstraints = false
-
-        let controllerHeader = NSTextField(labelWithString: "Assign actions to controller inputs.")
-        controllerHeader.font = NSFont.systemFont(ofSize: 16, weight: .semibold)
-        controllerHeader.translatesAutoresizingMaskIntoConstraints = false
-        controllerStack.addArrangedSubview(controllerHeader)
-
-        for input in ControlInput.allCases {
-            let row = makeRow(for: input)
-            controllerStack.addArrangedSubview(row)
-        }
-
+        // Controller tab
+        let controllerStack = buildControllerTab()
         let controllerViewController = MappingsTabViewController(title: "Controller", stack: controllerStack)
         tabViewController.addChild(controllerViewController)
 
-        let radialStack = NSStackView()
-        radialStack.orientation = .vertical
-        radialStack.spacing = 14
-        radialStack.translatesAutoresizingMaskIntoConstraints = false
+        // Radial tab
+        let radialStack = buildRadialTab()
         self.radialStack = radialStack
-
-        let radialHeader = NSTextField(labelWithString: "Radial Menu (Eight Directions)")
-        radialHeader.font = NSFont.systemFont(ofSize: 16, weight: .semibold)
-        radialHeader.translatesAutoresizingMaskIntoConstraints = false
-        radialStack.addArrangedSubview(radialHeader)
-
-        buildRadialConfig(into: radialStack)
-
         let radialViewController = MappingsTabViewController(title: "Radial Menu", stack: radialStack)
         tabViewController.addChild(radialViewController)
 
-        let resetButton = NSButton(title: "Reset to Defaults", target: self, action: #selector(resetDefaults))
-        resetButton.bezelStyle = .rounded
-        resetButton.font = NSFont.systemFont(ofSize: 13, weight: .medium)
-
-        let exportButton = NSButton(title: "Export…", target: self, action: #selector(exportMappings))
-        exportButton.bezelStyle = .rounded
-        exportButton.font = NSFont.systemFont(ofSize: 13, weight: .medium)
-
-        let importButton = NSButton(title: "Import…", target: self, action: #selector(importMappings))
-        importButton.bezelStyle = .rounded
-        importButton.font = NSFont.systemFont(ofSize: 13, weight: .medium)
-
-        let saveButton = NSButton(title: "Save", target: self, action: #selector(saveMappings))
-        saveButton.bezelStyle = .rounded
-        saveButton.font = NSFont.systemFont(ofSize: 13, weight: .medium)
-        saveButton.isEnabled = false
-        self.saveButton = saveButton
-
-        let footerStack = NSStackView(views: [resetButton, importButton, exportButton, saveButton])
-        footerStack.orientation = .horizontal
-        footerStack.alignment = .centerY
-        footerStack.distribution = .gravityAreas
-        footerStack.translatesAutoresizingMaskIntoConstraints = false
+        // Footer
+        let footerView = buildFooter()
+        footerView.translatesAutoresizingMaskIntoConstraints = false
 
         addChild(tabViewController)
         let tabView = tabViewController.view
         tabView.translatesAutoresizingMaskIntoConstraints = false
+
+        // Style the segmented control
+        if let segmentedControl = tabViewController.tabView.subviews.first(where: { $0 is NSSegmentedControl }) as? NSSegmentedControl {
+            segmentedControl.segmentStyle = .capsule
+        }
+
+        container.addSubview(headerView)
         container.addSubview(tabView)
-        container.addSubview(footerStack)
+        container.addSubview(footerView)
 
         NSLayoutConstraint.activate([
-            tabView.topAnchor.constraint(equalTo: container.topAnchor, constant: 16),
-            tabView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-            tabView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-            tabView.bottomAnchor.constraint(equalTo: footerStack.topAnchor, constant: -12),
+            headerView.topAnchor.constraint(equalTo: container.topAnchor),
+            headerView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            headerView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            headerView.heightAnchor.constraint(equalToConstant: 80),
 
-            footerStack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 18),
-            footerStack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -18),
-            footerStack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -18)
+            tabView.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: MashDeckDesign.Spacing.md),
+            tabView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: MashDeckDesign.Spacing.xl),
+            tabView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -MashDeckDesign.Spacing.xl),
+            tabView.bottomAnchor.constraint(equalTo: footerView.topAnchor, constant: -MashDeckDesign.Spacing.md),
+
+            footerView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: MashDeckDesign.Spacing.xl),
+            footerView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -MashDeckDesign.Spacing.xl),
+            footerView.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -MashDeckDesign.Spacing.lg),
+            footerView.heightAnchor.constraint(equalToConstant: 52)
         ])
 
         self.view = container
+
+        selectRadialDirection(selectedRadialDirection)
+        refreshRadialPreview()
+    }
+
+    private func buildHeader() -> NSView {
+        let header = NSView()
+        header.wantsLayer = true
+
+        let titleLabel = NSTextField(labelWithString: "MashDeck Configuration")
+        titleLabel.font = MashDeckDesign.Typography.display(size: 22)
+        titleLabel.textColor = MashDeckDesign.Colors.textPrimary
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let subtitleLabel = NSTextField(labelWithString: "Map controller inputs to keyboard shortcuts and actions")
+        subtitleLabel.font = MashDeckDesign.Typography.body(size: 13)
+        subtitleLabel.textColor = MashDeckDesign.Colors.textSecondary
+        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        header.addSubview(titleLabel)
+        header.addSubview(subtitleLabel)
+
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: MashDeckDesign.Spacing.xl),
+            titleLabel.topAnchor.constraint(equalTo: header.topAnchor, constant: MashDeckDesign.Spacing.xxl),
+
+            subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: MashDeckDesign.Spacing.xs)
+        ])
+
+        return header
+    }
+
+    private func buildControllerTab() -> NSStackView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.spacing = MashDeckDesign.Spacing.sm
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        for input in ControlInput.allCases {
+            let row = makeRow(for: input)
+            stack.addArrangedSubview(row)
+        }
+
+        return stack
+    }
+
+    private func buildRadialTab() -> NSStackView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.spacing = MashDeckDesign.Spacing.lg
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let preview = RadialConfigPreview(frame: NSRect(x: 0, y: 0, width: 320, height: 320))
+        preview.translatesAutoresizingMaskIntoConstraints = false
+        preview.onSelect = { [weak self] direction in
+            self?.selectRadialDirection(direction)
+        }
+        self.radialPreview = preview
+
+        let previewContainer = NSView()
+        previewContainer.translatesAutoresizingMaskIntoConstraints = false
+        previewContainer.addSubview(preview)
+
+        NSLayoutConstraint.activate([
+            preview.topAnchor.constraint(equalTo: previewContainer.topAnchor),
+            preview.leadingAnchor.constraint(equalTo: previewContainer.leadingAnchor),
+            preview.trailingAnchor.constraint(equalTo: previewContainer.trailingAnchor),
+            preview.bottomAnchor.constraint(equalTo: previewContainer.bottomAnchor),
+            preview.heightAnchor.constraint(equalToConstant: 320),
+            preview.widthAnchor.constraint(equalToConstant: 320)
+        ])
+
+        let editorStack = makeRadialEditorStack()
+
+        let contentStack = NSStackView(views: [previewContainer, editorStack])
+        contentStack.orientation = .horizontal
+        contentStack.spacing = MashDeckDesign.Spacing.xxl
+        contentStack.alignment = .top
+        contentStack.distribution = .fill
+
+        stack.addArrangedSubview(contentStack)
+
+        return stack
+    }
+
+    private func buildFooter() -> NSView {
+        let footer = NSView()
+
+        let resetButton = GlowButton(frame: .zero)
+        resetButton.title = "Reset to Defaults"
+        resetButton.buttonStyle = .ghost
+        resetButton.target = self
+        resetButton.action = #selector(resetDefaults)
+        resetButton.translatesAutoresizingMaskIntoConstraints = false
+
+        let exportButton = GlowButton(frame: .zero)
+        exportButton.title = "Export"
+        exportButton.buttonStyle = .secondary
+        exportButton.target = self
+        exportButton.action = #selector(exportMappings)
+        exportButton.translatesAutoresizingMaskIntoConstraints = false
+
+        let importButton = GlowButton(frame: .zero)
+        importButton.title = "Import"
+        importButton.buttonStyle = .secondary
+        importButton.target = self
+        importButton.action = #selector(importMappings)
+        importButton.translatesAutoresizingMaskIntoConstraints = false
+
+        let saveButton = GlowButton(frame: .zero)
+        saveButton.title = "Save Changes"
+        saveButton.buttonStyle = .primary
+        saveButton.target = self
+        saveButton.action = #selector(saveMappings)
+        saveButton.isEnabled = false
+        saveButton.translatesAutoresizingMaskIntoConstraints = false
+        self.saveButton = saveButton
+
+        let leftStack = NSStackView(views: [resetButton])
+        leftStack.orientation = .horizontal
+        leftStack.spacing = MashDeckDesign.Spacing.sm
+        leftStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let rightStack = NSStackView(views: [importButton, exportButton, saveButton])
+        rightStack.orientation = .horizontal
+        rightStack.spacing = MashDeckDesign.Spacing.sm
+        rightStack.translatesAutoresizingMaskIntoConstraints = false
+
+        footer.addSubview(leftStack)
+        footer.addSubview(rightStack)
+
+        NSLayoutConstraint.activate([
+            leftStack.leadingAnchor.constraint(equalTo: footer.leadingAnchor),
+            leftStack.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+
+            rightStack.trailingAnchor.constraint(equalTo: footer.trailingAnchor),
+            rightStack.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+
+            resetButton.widthAnchor.constraint(equalToConstant: 140),
+            resetButton.heightAnchor.constraint(equalToConstant: 36),
+
+            importButton.widthAnchor.constraint(equalToConstant: 100),
+            importButton.heightAnchor.constraint(equalToConstant: 36),
+
+            exportButton.widthAnchor.constraint(equalToConstant: 100),
+            exportButton.heightAnchor.constraint(equalToConstant: 36),
+
+            saveButton.widthAnchor.constraint(equalToConstant: 140),
+            saveButton.heightAnchor.constraint(equalToConstant: 36)
+        ])
+
+        return footer
     }
 
     func selectTab(identifier: String) {
@@ -363,48 +667,47 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         }
     }
 
-    
-
     private func makeRow(for input: ControlInput) -> NSView {
+        let card = CardView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+
         let label = NSTextField(labelWithString: input.label)
-        label.font = NSFont.systemFont(ofSize: 14, weight: .medium)
-        label.alignment = .left
+        label.font = MashDeckDesign.Typography.title(size: 14)
+        label.textColor = MashDeckDesign.Colors.textPrimary
+        label.translatesAutoresizingMaskIntoConstraints = false
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        label.widthAnchor.constraint(equalToConstant: 130).isActive = true
 
         let actionPopup = NSPopUpButton()
         actionPopup.translatesAutoresizingMaskIntoConstraints = false
-        actionPopup.font = NSFont.systemFont(ofSize: 13)
+        actionPopup.font = MashDeckDesign.Typography.body(size: 13)
         actionPopup.controlSize = .regular
         let kinds = allowedKinds(for: input)
         kinds.forEach { kind in
-            actionPopup.addItem(withTitle: kind.title)
-            actionPopup.lastItem?.representedObject = kind.rawValue
+            let item = NSMenuItem(title: kind.title, action: nil, keyEquivalent: "")
+            item.representedObject = kind.rawValue
+            actionPopup.menu?.addItem(item)
         }
         actionPopup.target = self
         actionPopup.action = #selector(actionPopupChanged(_:))
         actionPopupMap[actionPopup] = input
 
-        let keyField = NSTextField()
-        keyField.placeholderString = "Key (A, 1, F1, Tab, Arrow Up)"
-        keyField.font = NSFont.systemFont(ofSize: 13)
-        keyField.isEditable = true
-        keyField.isBordered = true
+        let keyField = StyledTextField()
+        keyField.placeholderString = "Key"
         keyField.translatesAutoresizingMaskIntoConstraints = false
-        keyField.widthAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
-        keyField.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        keyField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        keyField.widthAnchor.constraint(equalToConstant: 120).isActive = true
         keyField.delegate = self
         keyFieldMap[keyField] = input
 
         var modifierButtons: [KeyModifier: NSButton] = [:]
         let modifierStack = NSStackView()
         modifierStack.orientation = .horizontal
-        modifierStack.spacing = 8
+        modifierStack.spacing = MashDeckDesign.Spacing.sm
         modifierStack.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        modifierStack.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         for modifier in KeyModifier.displayOrder {
             let button = NSButton(checkboxWithTitle: modifier.displayName, target: self, action: #selector(modifierChanged(_:)))
-            button.font = NSFont.systemFont(ofSize: 12)
+            button.font = MashDeckDesign.Typography.caption(size: 11)
+            button.contentTintColor = MashDeckDesign.Colors.textSecondary
             modifierButtons[modifier] = button
             modifierButtonMap[button] = (input: input, modifier: modifier)
             modifierStack.addArrangedSubview(button)
@@ -412,18 +715,13 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
 
         let comboStack = NSStackView(views: [modifierStack, keyField])
         comboStack.orientation = .horizontal
-        comboStack.spacing = 10
+        comboStack.spacing = MashDeckDesign.Spacing.md
         comboStack.alignment = .centerY
 
-        let commandField = NSTextField()
-        commandField.placeholderString = "Command (runs in /bin/zsh -lc)"
-        commandField.font = NSFont.systemFont(ofSize: 13)
-        commandField.isEditable = true
-        commandField.isBordered = true
+        let commandField = StyledTextField()
+        commandField.placeholderString = "Shell command"
         commandField.translatesAutoresizingMaskIntoConstraints = false
-        commandField.widthAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
-        commandField.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        commandField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        commandField.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
         commandField.delegate = self
         commandFieldMap[commandField] = input
 
@@ -431,15 +729,31 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         commandStack.orientation = .horizontal
         commandStack.alignment = .centerY
 
-        let controlsStack = NSStackView(views: [actionPopup, comboStack, commandStack])
-        controlsStack.orientation = .vertical
-        controlsStack.spacing = 8
-        controlsStack.alignment = .leading
+        card.addSubview(label)
+        card.addSubview(actionPopup)
+        card.addSubview(comboStack)
+        card.addSubview(commandStack)
 
-        let row = NSStackView(views: [label, controlsStack])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 12
+        comboStack.translatesAutoresizingMaskIntoConstraints = false
+        commandStack.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            card.heightAnchor.constraint(equalToConstant: 56),
+
+            label.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: MashDeckDesign.Spacing.lg),
+            label.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+
+            actionPopup.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: MashDeckDesign.Spacing.md),
+            actionPopup.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+            actionPopup.widthAnchor.constraint(equalToConstant: 140),
+
+            comboStack.leadingAnchor.constraint(equalTo: actionPopup.trailingAnchor, constant: MashDeckDesign.Spacing.lg),
+            comboStack.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+
+            commandStack.leadingAnchor.constraint(equalTo: actionPopup.trailingAnchor, constant: MashDeckDesign.Spacing.lg),
+            commandStack.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+            commandStack.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -MashDeckDesign.Spacing.lg)
+        ])
 
         let controls = RowControls(
             actionPopup: actionPopup,
@@ -452,120 +766,73 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         rowControls[input] = controls
 
         applyAction(pendingActions[input] ?? store.action(for: input), to: controls, input: input)
-        return row
-    }
-
-    private func buildRadialConfig(into stack: NSStackView) {
-        let preview = RadialConfigPreview(frame: NSRect(x: 0, y: 0, width: 360, height: 360))
-        preview.translatesAutoresizingMaskIntoConstraints = false
-        preview.onSelect = { [weak self] direction in
-            self?.selectRadialDirection(direction)
-        }
-        self.radialPreview = preview
-
-        let previewContainer = NSView()
-        previewContainer.translatesAutoresizingMaskIntoConstraints = false
-        previewContainer.addSubview(preview)
-        NSLayoutConstraint.activate([
-            preview.topAnchor.constraint(equalTo: previewContainer.topAnchor),
-            preview.leadingAnchor.constraint(equalTo: previewContainer.leadingAnchor),
-            preview.trailingAnchor.constraint(equalTo: previewContainer.trailingAnchor),
-            preview.bottomAnchor.constraint(equalTo: previewContainer.bottomAnchor),
-            preview.heightAnchor.constraint(equalToConstant: 360)
-        ])
-
-        let editorStack = makeRadialEditorStack()
-
-        let contentStack = NSStackView(views: [previewContainer, editorStack])
-        contentStack.orientation = .horizontal
-        contentStack.spacing = 20
-        contentStack.alignment = .top
-        contentStack.distribution = .fillProportionally
-
-        stack.addArrangedSubview(contentStack)
-
-        selectRadialDirection(selectedRadialDirection)
-        refreshRadialPreview()
+        return card
     }
 
     private func makeRadialEditorStack() -> NSStackView {
+        let editorCard = CardView()
+        editorCard.translatesAutoresizingMaskIntoConstraints = false
+
+        let sectionHeader = SectionHeader(title: "Edit Direction")
+        sectionHeader.translatesAutoresizingMaskIntoConstraints = false
+
         let actionPopup = NSPopUpButton()
         actionPopup.translatesAutoresizingMaskIntoConstraints = false
-        actionPopup.font = NSFont.systemFont(ofSize: 13)
+        actionPopup.font = MashDeckDesign.Typography.body(size: 13)
         actionPopup.controlSize = .regular
         let kinds = allowedKindsForRadial()
         kinds.forEach { kind in
-            actionPopup.addItem(withTitle: kind.title)
-            actionPopup.lastItem?.representedObject = kind.rawValue
+            let item = NSMenuItem(title: kind.title, action: nil, keyEquivalent: "")
+            item.representedObject = kind.rawValue
+            actionPopup.menu?.addItem(item)
         }
         actionPopup.target = self
         actionPopup.action = #selector(radialActionPopupChanged(_:))
 
-        let keyField = NSTextField()
-        keyField.placeholderString = "Key (A, 1, F1, Tab, Arrow Up)"
-        keyField.font = NSFont.systemFont(ofSize: 13)
-        keyField.isEditable = true
-        keyField.isBordered = true
+        let keyField = StyledTextField()
+        keyField.placeholderString = "Key"
         keyField.translatesAutoresizingMaskIntoConstraints = false
-        keyField.widthAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
-        keyField.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        keyField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        keyField.widthAnchor.constraint(equalToConstant: 100).isActive = true
         keyField.delegate = self
 
         var modifierButtons: [KeyModifier: NSButton] = [:]
         let modifierStack = NSStackView()
         modifierStack.orientation = .horizontal
-        modifierStack.spacing = 8
-        modifierStack.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        modifierStack.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        modifierStack.spacing = MashDeckDesign.Spacing.sm
         for modifier in KeyModifier.displayOrder {
             let button = NSButton(checkboxWithTitle: modifier.displayName, target: self, action: #selector(radialModifierChanged(_:)))
-            button.font = NSFont.systemFont(ofSize: 12)
+            button.font = MashDeckDesign.Typography.caption(size: 11)
+            button.contentTintColor = MashDeckDesign.Colors.textSecondary
             modifierButtons[modifier] = button
             modifierStack.addArrangedSubview(button)
         }
 
         let comboStack = NSStackView(views: [modifierStack, keyField])
         comboStack.orientation = .horizontal
-        comboStack.spacing = 10
+        comboStack.spacing = MashDeckDesign.Spacing.md
         comboStack.alignment = .centerY
 
-        let commandField = NSTextField()
-        commandField.placeholderString = "Command (runs in /bin/zsh -lc)"
-        commandField.font = NSFont.systemFont(ofSize: 13)
-        commandField.isEditable = true
-        commandField.isBordered = true
+        let commandField = StyledTextField()
+        commandField.placeholderString = "Shell command"
         commandField.translatesAutoresizingMaskIntoConstraints = false
-        commandField.widthAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
-        commandField.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        commandField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        commandField.widthAnchor.constraint(greaterThanOrEqualToConstant: 240).isActive = true
         commandField.delegate = self
 
         let commandStack = NSStackView(views: [commandField])
         commandStack.orientation = .horizontal
         commandStack.alignment = .centerY
 
-        let labelField = NSTextField()
-        labelField.placeholderString = "Label (optional)"
-        labelField.font = NSFont.systemFont(ofSize: 13)
-        labelField.isEditable = true
-        labelField.isBordered = true
+        let labelField = StyledTextField()
+        labelField.placeholderString = "Label"
         labelField.translatesAutoresizingMaskIntoConstraints = false
-        labelField.widthAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
-        labelField.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        labelField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        labelField.widthAnchor.constraint(equalToConstant: 120).isActive = true
         labelField.delegate = self
         self.radialLabelField = labelField
 
-        let iconField = NSTextField()
+        let iconField = StyledTextField()
         iconField.placeholderString = "Icon"
-        iconField.font = NSFont.systemFont(ofSize: 13)
-        iconField.isEditable = true
-        iconField.isBordered = true
         iconField.translatesAutoresizingMaskIntoConstraints = false
-        iconField.widthAnchor.constraint(equalToConstant: 70).isActive = true
-        iconField.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        iconField.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        iconField.widthAnchor.constraint(equalToConstant: 60).isActive = true
         iconField.delegate = self
         self.radialIconField = iconField
 
@@ -573,43 +840,66 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         colorWell.controlSize = .regular
         colorWell.target = self
         colorWell.action = #selector(radialColorChanged(_:))
+        colorWell.translatesAutoresizingMaskIntoConstraints = false
         self.radialColorWell = colorWell
 
         let imageView = NSImageView()
         imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.wantsLayer = true
-        imageView.layer?.cornerRadius = 4
+        imageView.layer?.cornerRadius = MashDeckDesign.Radius.sm
+        imageView.layer?.backgroundColor = MashDeckDesign.Colors.backgroundTertiary.cgColor
         imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        imageView.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        imageView.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        imageView.heightAnchor.constraint(equalToConstant: 32).isActive = true
         self.radialImageView = imageView
 
-        let imageButton = NSButton(title: "Image…", target: self, action: #selector(selectRadialImage))
-        imageButton.bezelStyle = .rounded
-        imageButton.font = NSFont.systemFont(ofSize: 12)
+        let imageButton = GlowButton(frame: .zero)
+        imageButton.title = "Choose"
+        imageButton.buttonStyle = .secondary
+        imageButton.target = self
+        imageButton.action = #selector(selectRadialImage)
+        imageButton.translatesAutoresizingMaskIntoConstraints = false
 
-        let clearButton = NSButton(title: "Clear", target: self, action: #selector(clearRadialImage))
-        clearButton.bezelStyle = .rounded
-        clearButton.font = NSFont.systemFont(ofSize: 12)
+        let clearButton = GlowButton(frame: .zero)
+        clearButton.title = "Clear"
+        clearButton.buttonStyle = .ghost
+        clearButton.target = self
+        clearButton.action = #selector(clearRadialImage)
+        clearButton.translatesAutoresizingMaskIntoConstraints = false
 
-        let metaStack = NSStackView(views: [iconField, labelField, colorWell, imageView, imageButton, clearButton])
-        metaStack.orientation = .horizontal
-        metaStack.spacing = 8
-        metaStack.alignment = .centerY
+        // Build layout
+        let actionRow = buildEditorRow(label: "Action", control: actionPopup)
+        let comboRow = buildEditorRow(label: "Key Combo", control: comboStack)
+        let commandRow = buildEditorRow(label: "Command", control: commandStack)
+        let labelRow = buildEditorRow(label: "Label", control: labelField)
 
-        let controlsStack = NSStackView(views: [actionPopup, comboStack, commandStack, metaStack])
+        let iconRow = NSStackView(views: [iconField, colorWell])
+        iconRow.orientation = .horizontal
+        iconRow.spacing = MashDeckDesign.Spacing.md
+        iconRow.alignment = .centerY
+        let iconRowFull = buildEditorRow(label: "Icon & Color", control: iconRow)
+
+        let imageRow = NSStackView(views: [imageView, imageButton, clearButton])
+        imageRow.orientation = .horizontal
+        imageRow.spacing = MashDeckDesign.Spacing.sm
+        imageRow.alignment = .centerY
+        let imageRowFull = buildEditorRow(label: "Image", control: imageRow)
+
+        let controlsStack = NSStackView(views: [sectionHeader, actionRow, comboRow, commandRow, labelRow, iconRowFull, imageRowFull])
         controlsStack.orientation = .vertical
-        controlsStack.spacing = 10
+        controlsStack.spacing = MashDeckDesign.Spacing.md
         controlsStack.alignment = .leading
+        controlsStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let helper = NSTextField(labelWithString: "Click a wedge to edit its action, label, and icon.")
-        helper.font = NSFont.systemFont(ofSize: 12)
-        helper.textColor = .secondaryLabelColor
+        editorCard.addSubview(controlsStack)
 
-        let editorStack = NSStackView(views: [controlsStack, helper])
-        editorStack.orientation = .vertical
-        editorStack.spacing = 12
-        editorStack.alignment = .leading
+        NSLayoutConstraint.activate([
+            editorCard.widthAnchor.constraint(greaterThanOrEqualToConstant: 380),
+            controlsStack.topAnchor.constraint(equalTo: editorCard.topAnchor, constant: MashDeckDesign.Spacing.lg),
+            controlsStack.leadingAnchor.constraint(equalTo: editorCard.leadingAnchor, constant: MashDeckDesign.Spacing.lg),
+            controlsStack.trailingAnchor.constraint(equalTo: editorCard.trailingAnchor, constant: -MashDeckDesign.Spacing.lg),
+            controlsStack.bottomAnchor.constraint(equalTo: editorCard.bottomAnchor, constant: -MashDeckDesign.Spacing.lg)
+        ])
 
         radialEditorControls = RowControls(
             actionPopup: actionPopup,
@@ -619,7 +909,32 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             commandField: commandField,
             commandStack: commandStack
         )
-        return editorStack
+
+        let outerStack = NSStackView(views: [editorCard])
+        outerStack.orientation = .vertical
+        outerStack.spacing = MashDeckDesign.Spacing.md
+
+        let helper = NSTextField(labelWithString: "Click a wedge to edit its configuration")
+        helper.font = MashDeckDesign.Typography.caption(size: 11)
+        helper.textColor = MashDeckDesign.Colors.textMuted
+        helper.translatesAutoresizingMaskIntoConstraints = false
+        outerStack.addArrangedSubview(helper)
+
+        return outerStack
+    }
+
+    private func buildEditorRow(label: String, control: NSView) -> NSStackView {
+        let labelField = NSTextField(labelWithString: label)
+        labelField.font = MashDeckDesign.Typography.caption(size: 11)
+        labelField.textColor = MashDeckDesign.Colors.textSecondary
+        labelField.translatesAutoresizingMaskIntoConstraints = false
+        labelField.widthAnchor.constraint(equalToConstant: 80).isActive = true
+
+        let row = NSStackView(views: [labelField, control])
+        row.orientation = .horizontal
+        row.spacing = MashDeckDesign.Spacing.md
+        row.alignment = .centerY
+        return row
     }
 
     private func allowedKinds(for input: ControlInput) -> [MappingKind] {
@@ -687,7 +1002,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         switch action {
         case .combo(let combo):
             controls.keyField.stringValue = combo.key
-            controls.keyField.textColor = .labelColor
+            controls.keyField.textColor = MashDeckDesign.Colors.textPrimary
             for (modifier, button) in controls.modifierButtons {
                 button.state = combo.modifiers.contains(modifier) ? .on : .off
             }
@@ -719,7 +1034,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         switch action {
         case .combo(let combo):
             controls.keyField.stringValue = combo.key
-            controls.keyField.textColor = .labelColor
+            controls.keyField.textColor = MashDeckDesign.Colors.textPrimary
             for (modifier, button) in controls.modifierButtons {
                 button.state = combo.modifiers.contains(modifier) ? .on : .off
             }
@@ -899,10 +1214,10 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .combo else { return }
         let normalizedKey = KeyCombo.normalizeKey(controls.keyField.stringValue)
         guard KeyCombo.isValidKeyToken(normalizedKey) else {
-            controls.keyField.textColor = .systemRed
+            controls.keyField.textColor = MashDeckDesign.Colors.error
             return
         }
-        controls.keyField.textColor = .labelColor
+        controls.keyField.textColor = MashDeckDesign.Colors.textPrimary
         let combo = comboFromControls(controls, fallbackKey: nil)
         pendingActions[input] = .combo(combo)
         updateSaveState()
@@ -921,10 +1236,10 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .combo else { return }
         let normalizedKey = KeyCombo.normalizeKey(controls.keyField.stringValue)
         guard KeyCombo.isValidKeyToken(normalizedKey) else {
-            controls.keyField.textColor = .systemRed
+            controls.keyField.textColor = MashDeckDesign.Colors.error
             return
         }
-        controls.keyField.textColor = .labelColor
+        controls.keyField.textColor = MashDeckDesign.Colors.textPrimary
         let combo = comboFromControls(controls, fallbackKey: nil)
         radialPendingActions[direction] = .combo(combo)
         updateSaveState()
@@ -998,12 +1313,12 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             if let fallbackKey {
                 keyToken = fallbackKey
                 controls.keyField.stringValue = fallbackKey
-                controls.keyField.textColor = .labelColor
+                controls.keyField.textColor = MashDeckDesign.Colors.textPrimary
             } else {
-                controls.keyField.textColor = .systemRed
+                controls.keyField.textColor = MashDeckDesign.Colors.error
             }
         } else {
-            controls.keyField.textColor = .labelColor
+            controls.keyField.textColor = MashDeckDesign.Colors.textPrimary
         }
 
         let resolvedKey = KeyCombo.normalizeKey(controls.keyField.stringValue)

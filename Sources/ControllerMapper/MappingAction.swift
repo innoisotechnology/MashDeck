@@ -1,0 +1,89 @@
+import Foundation
+
+enum MappingAction: Equatable {
+    case combo(KeyCombo)
+    case spaceLeft
+    case spaceRight
+    case windowCycle
+    case scrollY
+    case none
+
+    var label: String {
+        switch self {
+        case .combo(let combo):
+            return combo.humanReadable
+        case .spaceLeft:
+            return "Space left (system)"
+        case .spaceRight:
+            return "Space right (system)"
+        case .windowCycle:
+            return "Window cycle (system)"
+        case .scrollY:
+            return "Scroll (variable speed)"
+        case .none:
+            return "None"
+        }
+    }
+
+    var storageValue: String {
+        switch self {
+        case .combo(let combo):
+            return "combo:\(combo.compactToken)"
+        case .spaceLeft:
+            return "spaceLeft"
+        case .spaceRight:
+            return "spaceRight"
+        case .windowCycle:
+            return "windowCycle"
+        case .scrollY:
+            return "scrollY"
+        case .none:
+            return "none"
+        }
+    }
+
+    static func fromStorage(_ value: String?) -> MappingAction? {
+        guard let value else { return nil }
+        if value == "scrollY" {
+            return .scrollY
+        }
+        if value == "none" {
+            return MappingAction.none
+        }
+        if value.hasPrefix("combo:") {
+            let token = String(value.dropFirst("combo:".count))
+            if let combo = KeyCombo.fromCompactToken(token) {
+                return .combo(combo)
+            }
+        }
+        switch value {
+        case "spaceLeft":
+            return .spaceLeft
+        case "spaceRight":
+            return .spaceRight
+        case "ctrlTab":
+            return .combo(KeyCombo(key: "Tab", modifiers: [.control]))
+        case "ctrlShiftTab":
+            return .combo(KeyCombo(key: "Tab", modifiers: [.control, .shift]))
+        case "cmdTab":
+            return .combo(KeyCombo(key: "Tab", modifiers: [.command]))
+        case "optionF1":
+            return .combo(KeyCombo(key: "F1", modifiers: [.option]))
+        case "returnKey":
+            return .combo(KeyCombo(key: "Return", modifiers: []))
+        case "windowCycle":
+            return .windowCycle
+        case "arrowUp":
+            return .combo(KeyCombo(key: "Arrow Up", modifiers: []))
+        case "arrowDown":
+            return .combo(KeyCombo(key: "Arrow Down", modifiers: []))
+        case "scrollY":
+            return MappingAction.scrollY
+        case "none":
+            return MappingAction.none
+        default:
+            break
+        }
+        return nil
+    }
+}

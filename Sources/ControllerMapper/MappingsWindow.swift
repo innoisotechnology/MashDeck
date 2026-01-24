@@ -30,13 +30,54 @@ final class MappingsWindowController: NSWindowController {
     }
 }
 
-final class MappingsViewController: NSViewController {
+private enum MappingKind: String {
+    case combo
+    case spaceLeft
+    case spaceRight
+    case windowCycle
+    case scrollY
+    case none
+
+    var title: String {
+        switch self {
+        case .combo:
+            return "Combo"
+        case .spaceLeft:
+            return "Space Left (system)"
+        case .spaceRight:
+            return "Space Right (system)"
+        case .windowCycle:
+            return "Window Cycle (system)"
+        case .scrollY:
+            return "Scroll (variable speed)"
+        case .none:
+            return "None"
+        }
+    }
+}
+
+final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     private let store: MappingStore
-    private var popups: [ControlInput: NSPopUpButton] = [:]
+    private var rowControls: [ControlInput: RowControls] = [:]
+    private var actionPopupMap: [NSPopUpButton: ControlInput] = [:]
+    private var keyFieldMap: [NSTextField: ControlInput] = [:]
+    private var modifierButtonMap: [NSButton: (input: ControlInput, modifier: KeyModifier)] = [:]
+    private var pendingActions: [ControlInput: MappingAction] = [:]
+    private var saveButton: NSButton?
+
+    private struct RowControls {
+        let actionPopup: NSPopUpButton
+        let keyField: NSTextField
+        let modifierButtons: [KeyModifier: NSButton]
+        let comboStack: NSStackView
+    }
 
     init(store: MappingStore) {
         self.store = store
         super.init(nibName: nil, bundle: nil)
+        self.pendingActions = ControlInput.allCases.reduce(into: [:]) { result, input in
+            result[input] = store.action(for: input)
+        }
     }
 
     @available(*, unavailable)
@@ -75,7 +116,21 @@ final class MappingsViewController: NSViewController {
         resetButton.bezelStyle = .rounded
         resetButton.font = NSFont.systemFont(ofSize: 13, weight: .medium)
 
-        let footerStack = NSStackView(views: [resetButton])
+        let exportButton = NSButton(title: "Export…", target: self, action: #selector(exportMappings))
+        exportButton.bezelStyle = .rounded
+        exportButton.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+
+        let importButton = NSButton(title: "Import…", target: self, action: #selector(importMappings))
+        importButton.bezelStyle = .rounded
+        importButton.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+
+        let saveButton = NSButton(title: "Save", target: self, action: #selector(saveMappings))
+        saveButton.bezelStyle = .rounded
+        saveButton.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        saveButton.isEnabled = false
+        self.saveButton = saveButton
+
+        let footerStack = NSStackView(views: [resetButton, importButton, exportButton, saveButton])
         footerStack.orientation = .horizontal
         footerStack.alignment = .centerY
         footerStack.distribution = .gravityAreas
@@ -117,54 +172,268 @@ final class MappingsViewController: NSViewController {
         label.alignment = .left
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
-        let popup = NSPopUpButton()
-        popup.translatesAutoresizingMaskIntoConstraints = false
-        popup.font = NSFont.systemFont(ofSize: 13)
-        popup.controlSize = .regular
-        let actions = availableActions(for: input)
-        actions.forEach { action in
-            popup.addItem(withTitle: action.label)
-            popup.lastItem?.representedObject = action.rawValue
+        let actionPopup = NSPopUpButton()
+        actionPopup.translatesAutoresizingMaskIntoConstraints = false
+        actionPopup.font = NSFont.systemFont(ofSize: 13)
+        actionPopup.controlSize = .regular
+        let kinds = allowedKinds(for: input)
+        kinds.forEach { kind in
+            actionPopup.addItem(withTitle: kind.title)
+            actionPopup.lastItem?.representedObject = kind.rawValue
         }
-        let selected = store.action(for: input)
-        if let index = actions.firstIndex(of: selected) {
-            popup.selectItem(at: index)
-        }
-        popup.target = self
-        popup.action = #selector(popupChanged(_:))
-        popups[input] = popup
+        actionPopup.target = self
+        actionPopup.action = #selector(actionPopupChanged(_:))
+        actionPopupMap[actionPopup] = input
 
-        let row = NSStackView(views: [label, popup])
+        let keyField = NSTextField()
+        keyField.placeholderString = "Key (A, 1, F1, Tab, Arrow Up)"
+        keyField.font = NSFont.systemFont(ofSize: 13)
+        keyField.isEditable = true
+        keyField.isBordered = true
+        keyField.translatesAutoresizingMaskIntoConstraints = false
+        keyField.widthAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
+        keyField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        keyField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        keyField.delegate = self
+        keyFieldMap[keyField] = input
+
+        var modifierButtons: [KeyModifier: NSButton] = [:]
+        let modifierStack = NSStackView()
+        modifierStack.orientation = .horizontal
+        modifierStack.spacing = 8
+        modifierStack.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        modifierStack.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        for modifier in KeyModifier.displayOrder {
+            let button = NSButton(checkboxWithTitle: modifier.displayName, target: self, action: #selector(modifierChanged(_:)))
+            button.font = NSFont.systemFont(ofSize: 12)
+            modifierButtons[modifier] = button
+            modifierButtonMap[button] = (input: input, modifier: modifier)
+            modifierStack.addArrangedSubview(button)
+        }
+
+        let comboStack = NSStackView(views: [modifierStack, keyField])
+        comboStack.orientation = .horizontal
+        comboStack.spacing = 10
+        comboStack.alignment = .centerY
+
+        let controlsStack = NSStackView(views: [actionPopup, comboStack])
+        controlsStack.orientation = .vertical
+        controlsStack.spacing = 8
+        controlsStack.alignment = .leading
+
+        let row = NSStackView(views: [label, controlsStack])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 12
+
+        let controls = RowControls(actionPopup: actionPopup, keyField: keyField, modifierButtons: modifierButtons, comboStack: comboStack)
+        rowControls[input] = controls
+
+        applyAction(pendingActions[input] ?? store.action(for: input), to: controls, input: input)
         return row
     }
 
-    private func availableActions(for input: ControlInput) -> [ControlAction] {
-        switch input {
-        case .rightStickY:
-            return ControlAction.stickActions
-        default:
-            return ControlAction.buttonActions
+    private func allowedKinds(for input: ControlInput) -> [MappingKind] {
+        if input == .rightStickY {
+            return [.scrollY, .none]
+        }
+        return [.combo, .spaceLeft, .spaceRight, .windowCycle, .none]
+    }
+
+    private func kind(for action: MappingAction, input: ControlInput) -> MappingKind {
+        switch action {
+        case .combo:
+            return allowedKinds(for: input).contains(.combo) ? .combo : .none
+        case .spaceLeft:
+            return allowedKinds(for: input).contains(.spaceLeft) ? .spaceLeft : .none
+        case .spaceRight:
+            return allowedKinds(for: input).contains(.spaceRight) ? .spaceRight : .none
+        case .windowCycle:
+            return allowedKinds(for: input).contains(.windowCycle) ? .windowCycle : .none
+        case .scrollY:
+            return .scrollY
+        case .none:
+            return .none
         }
     }
 
-    @objc private func popupChanged(_ sender: NSPopUpButton) {
-        guard let input = popups.first(where: { $0.value === sender })?.key else { return }
-        guard let value = sender.selectedItem?.representedObject as? String,
-              let action = ControlAction(rawValue: value) else { return }
-        store.setAction(action, for: input)
+    private func applyAction(_ action: MappingAction, to controls: RowControls, input: ControlInput) {
+        let selectedKind = kind(for: action, input: input)
+        if let item = controls.actionPopup.itemArray.first(where: { ($0.representedObject as? String) == selectedKind.rawValue }),
+           let index = controls.actionPopup.itemArray.firstIndex(of: item) {
+            controls.actionPopup.selectItem(at: index)
+        }
+
+        switch action {
+        case .combo(let combo):
+            controls.keyField.stringValue = combo.key
+            controls.keyField.textColor = .labelColor
+            for (modifier, button) in controls.modifierButtons {
+                button.state = combo.modifiers.contains(modifier) ? .on : .off
+            }
+            setComboControlsEnabled(true, controls: controls)
+        case .spaceLeft, .spaceRight, .windowCycle:
+            setComboControlsEnabled(false, controls: controls)
+        case .scrollY:
+            setComboControlsEnabled(false, controls: controls)
+        case .none:
+            setComboControlsEnabled(false, controls: controls)
+        }
+    }
+
+    private func setComboControlsEnabled(_ enabled: Bool, controls: RowControls) {
+        controls.keyField.isEnabled = enabled
+        controls.keyField.alphaValue = enabled ? 1.0 : 0.4
+        for button in controls.modifierButtons.values {
+            button.isEnabled = enabled
+            button.alphaValue = enabled ? 1.0 : 0.4
+        }
+    }
+
+    @objc private func actionPopupChanged(_ sender: NSPopUpButton) {
+        guard let input = actionPopupMap[sender], let controls = rowControls[input] else { return }
+        guard let rawKind = sender.selectedItem?.representedObject as? String, let kind = MappingKind(rawValue: rawKind) else { return }
+        switch kind {
+        case .combo:
+            let combo = comboFromControls(controls, fallbackKey: "K")
+            applyAction(.combo(combo), to: controls, input: input)
+            pendingActions[input] = .combo(combo)
+        case .spaceLeft:
+            applyAction(.spaceLeft, to: controls, input: input)
+            pendingActions[input] = .spaceLeft
+        case .spaceRight:
+            applyAction(.spaceRight, to: controls, input: input)
+            pendingActions[input] = .spaceRight
+        case .windowCycle:
+            applyAction(.windowCycle, to: controls, input: input)
+            pendingActions[input] = .windowCycle
+        case .scrollY:
+            applyAction(.scrollY, to: controls, input: input)
+            pendingActions[input] = .scrollY
+        case .none:
+            applyAction(.none, to: controls, input: input)
+            pendingActions[input] = MappingAction.none
+        }
+        updateSaveState()
+    }
+
+    @objc private func modifierChanged(_ sender: NSButton) {
+        guard let mapping = modifierButtonMap[sender] else { return }
+        updateComboFromControls(for: mapping.input)
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField, let input = keyFieldMap[field] else { return }
+        updateComboFromControls(for: input)
+    }
+
+    private func updateComboFromControls(for input: ControlInput) {
+        guard let controls = rowControls[input] else { return }
+        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .combo else { return }
+        let normalizedKey = KeyCombo.normalizeKey(controls.keyField.stringValue)
+        guard KeyCombo.isValidKeyToken(normalizedKey) else {
+            controls.keyField.textColor = .systemRed
+            return
+        }
+        controls.keyField.textColor = .labelColor
+        let combo = comboFromControls(controls, fallbackKey: nil)
+        pendingActions[input] = .combo(combo)
+        updateSaveState()
+    }
+
+    private func comboFromControls(_ controls: RowControls, fallbackKey: String?) -> KeyCombo {
+        var keyToken = controls.keyField.stringValue
+        let normalized = KeyCombo.normalizeKey(keyToken)
+        if !KeyCombo.isValidKeyToken(normalized) {
+            if let fallbackKey {
+                keyToken = fallbackKey
+                controls.keyField.stringValue = fallbackKey
+                controls.keyField.textColor = .labelColor
+            } else {
+                controls.keyField.textColor = .systemRed
+            }
+        } else {
+            controls.keyField.textColor = .labelColor
+        }
+
+        let resolvedKey = KeyCombo.normalizeKey(controls.keyField.stringValue)
+        let modifiers = controls.modifierButtons.compactMap { modifier, button -> KeyModifier? in
+            button.state == .on ? modifier : nil
+        }
+        return KeyCombo(key: resolvedKey, modifiers: modifiers)
     }
 
     @objc private func resetDefaults() {
-        store.resetToDefaults()
-        for (input, popup) in popups {
-            let actions = availableActions(for: input)
-            let selected = store.action(for: input)
-            if let index = actions.firstIndex(of: selected) {
-                popup.selectItem(at: index)
+        pendingActions = ControlInput.allCases.reduce(into: [:]) { result, input in
+            result[input] = store.defaultAction(for: input)
+        }
+        for input in ControlInput.allCases {
+            guard let controls = rowControls[input] else { continue }
+            applyAction(pendingActions[input] ?? .none, to: controls, input: input)
+        }
+        updateSaveState()
+    }
+
+    @objc private func saveMappings() {
+        store.setActions(pendingActions)
+        updateSaveState()
+    }
+
+    @objc private func exportMappings() {
+        let panel = NSSavePanel()
+        if #available(macOS 12.0, *) {
+            panel.allowedContentTypes = [.json]
+        } else {
+            panel.allowedFileTypes = ["json"]
+        }
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "mashdeck-mappings.json"
+        panel.beginSheetModal(for: view.window ?? NSApp.mainWindow ?? NSWindow()) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            do {
+                try self.store.exportMappings(to: url)
+            } catch {
+                self.presentError(error)
             }
         }
+    }
+
+    @objc private func importMappings() {
+        let panel = NSOpenPanel()
+        if #available(macOS 12.0, *) {
+            panel.allowedContentTypes = [.json]
+        } else {
+            panel.allowedFileTypes = ["json"]
+        }
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.beginSheetModal(for: view.window ?? NSApp.mainWindow ?? NSWindow()) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            do {
+                let loaded = try self.store.loadMappings(from: url)
+                self.pendingActions = ControlInput.allCases.reduce(into: [:]) { result, input in
+                    if let action = loaded[input] {
+                        result[input] = action
+                    } else {
+                        result[input] = self.store.action(for: input)
+                    }
+                }
+                for input in ControlInput.allCases {
+                    guard let controls = self.rowControls[input] else { continue }
+                    self.applyAction(self.pendingActions[input] ?? .none, to: controls, input: input)
+                }
+                self.updateSaveState()
+            } catch {
+                self.presentError(error)
+            }
+        }
+    }
+
+    private func updateSaveState() {
+        guard let saveButton else { return }
+        let isDirty = ControlInput.allCases.contains { input in
+            pendingActions[input] != store.action(for: input)
+        }
+        saveButton.isEnabled = isDirty
     }
 }

@@ -6,11 +6,16 @@ import AppKit
 final class ControllerMapper {
     private var controllers: [GCController] = []
     private var gamepads: [GCExtendedGamepad] = []
+    var onControllersChanged: (([GCController]) -> Void)?
     private let elementNames = ElementNameResolver()
     private var leftTriggerPressed = false
     private var rightTriggerPressed = false
     private var leftShoulderPressed = false
     private var rightShoulderPressed = false
+    private var aPressed = false
+    private var bPressed = false
+    private var l3Pressed = false
+    private var r3Pressed = false
     private var startPressed = false
     private var dpadUpPressed = false
     private var dpadDownPressed = false
@@ -56,7 +61,7 @@ final class ControllerMapper {
         GCController.startWirelessControllerDiscovery {}
 
         if GCController.controllers().isEmpty {
-            print("Waiting for controller connection...")
+            AppLog.shared.log("Waiting for controller connection...", level: .info)
         } else {
             GCController.controllers().forEach { registerController($0) }
         }
@@ -73,18 +78,19 @@ final class ControllerMapper {
 
     @objc private func controllerDidConnect(_ notification: Notification) {
         guard let controller = notification.object as? GCController else { return }
-        print("Connected: \(controller.vendorName ?? "Controller")")
+        AppLog.shared.log("Connected: \(controller.vendorName ?? "Controller")", level: .info)
         registerController(controller)
     }
 
     @objc private func controllerDidDisconnect(_ notification: Notification) {
         guard let controller = notification.object as? GCController else { return }
-        print("Disconnected: \(controller.vendorName ?? "Controller")")
+        AppLog.shared.log("Disconnected: \(controller.vendorName ?? "Controller")", level: .info)
+        unregisterController(controller)
     }
 
     private func configure(_ controller: GCController) {
         guard let gamepad = controller.extendedGamepad else {
-            print("No extended gamepad profile available.")
+            AppLog.shared.log("No extended gamepad profile available.", level: .warning)
             return
         }
 
@@ -92,11 +98,11 @@ final class ControllerMapper {
         elementNames.update(from: profile)
 
         if config.debug {
-            print("Extended gamepad available.")
+            AppLog.shared.log("Extended gamepad available.", level: .debug)
             gamepad.valueChangedHandler = { _, element in
                 let name = self.elementNames.name(for: element)
                 let value = element.debugValue
-                print("Input: \(name) -> \(value)")
+                AppLog.shared.log("Input: \(name) -> \(value)", level: .debug)
             }
         }
 
@@ -147,15 +153,15 @@ final class ControllerMapper {
         let mappingSummary = mappingStore.mappingSummary()
             .map { "\($0.label)->\($0.detail)" }
             .joined(separator: ", ")
-        print("Mapped: \(mappingSummary)")
+        AppLog.shared.log("Mapped: \(mappingSummary)", level: .info)
         if config.debug {
-            print("Mappings:")
+            AppLog.shared.log("Mappings:", level: .debug)
             for descriptor in ControllerMappings.descriptors(using: mappingStore) {
-                print("  \(descriptor.label): \(descriptor.detail)")
+                AppLog.shared.log("  \(descriptor.label): \(descriptor.detail)", level: .debug)
             }
         }
         if config.diagnosticMode {
-            print("Diagnostic: press \(diagnosticOrder[diagnosticIndex])")
+            AppLog.shared.log("Diagnostic: press \(diagnosticOrder[diagnosticIndex])", level: .info)
         }
     }
 
@@ -168,12 +174,21 @@ final class ControllerMapper {
         if config.debug {
             printControllerSummary()
         }
+        onControllersChanged?(controllers)
+    }
+
+    private func unregisterController(_ controller: GCController) {
+        controllers.removeAll { $0 === controller }
+        if let gamepad = controller.extendedGamepad {
+            gamepads.removeAll { $0 === gamepad }
+        }
+        onControllersChanged?(controllers)
     }
 
     private func printControllerSummary() {
         guard !hasPrintedControllerSummary else { return }
         let names = controllers.map { $0.vendorName ?? "Controller" }
-        print("Controllers: \(names.isEmpty ? "none" : names.joined(separator: ", "))")
+        AppLog.shared.log("Controllers: \(names.isEmpty ? "none" : names.joined(separator: ", "))", level: .info)
         hasPrintedControllerSummary = true
     }
 
@@ -184,23 +199,35 @@ final class ControllerMapper {
         let rightValue = gamepad.rightTrigger.value
         let l1Pressed = gamepad.leftShoulder.isPressed
         let r1Pressed = gamepad.rightShoulder.isPressed
+        let l3Pressed = gamepad.leftThumbstickButton?.isPressed ?? false
+        let l3Value = gamepad.leftThumbstickButton?.value ?? 0
+        let r3Pressed = gamepad.rightThumbstickButton?.isPressed ?? false
+        let r3Value = gamepad.rightThumbstickButton?.value ?? 0
         let startState = startButtonState(gamepad: gamepad)
         let selectState = selectButtonState(gamepad: gamepad)
         let dpadState = dpadState(gamepad: gamepad)
+        let aPressed = gamepad.buttonA.isPressed
+        let aValue = gamepad.buttonA.value
+        let bPressed = gamepad.buttonB.isPressed
+        let bValue = gamepad.buttonB.value
         let yPressed = gamepad.buttonY.isPressed
         let yValue = gamepad.buttonY.value
         let xPressed = gamepad.buttonX.isPressed
         let xValue = gamepad.buttonX.value
         let rightStickY = gamepad.rightThumbstick.yAxis.value
 
-        if config.debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed || abs(rightStickY) > scrollDeadzone) {
-            print("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed) RightY=\(rightStickY)")
+        if config.debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || l3Pressed || r3Pressed || aPressed || bPressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed || abs(rightStickY) > scrollDeadzone) {
+            AppLog.shared.log("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) L3=\(l3Pressed) R3=\(r3Pressed) A=\(aPressed) B=\(bPressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed) RightY=\(rightStickY)", level: .debug)
         }
 
         handleTrigger(value: leftValue, isLeft: true)
         handleTrigger(value: rightValue, isLeft: false)
         handleLeftShoulder(value: gamepad.leftShoulder.value, pressed: l1Pressed)
         handleRightShoulder(value: gamepad.rightShoulder.value, pressed: r1Pressed)
+        handleLeftStickButton(value: l3Value, pressed: l3Pressed)
+        handleRightStickButton(value: r3Value, pressed: r3Pressed)
+        handleButtonA(value: aValue, pressed: aPressed)
+        handleButtonB(value: bValue, pressed: bPressed)
         handleAltTab(value: xValue, pressed: xPressed)
         handleVoiceInput(value: yValue, pressed: yPressed)
         handleStartButton(value: startState.value, pressed: startState.pressed)
@@ -216,12 +243,12 @@ final class ControllerMapper {
             if value > triggerPressThreshold && !leftTriggerPressed {
                 leftTriggerPressed = true
                 if config.debug {
-                    print("Input: L2 pressed (value=\(value))")
+                    AppLog.shared.log("Input: L2 pressed (value=\(value))", level: .debug)
                 }
                 performAction(mappingStore.action(for: .l2), input: .l2, value: value)
             } else if value < triggerReleaseThreshold {
                 if config.debug && leftTriggerPressed {
-                    print("Input: L2 released (value=\(value))")
+                    AppLog.shared.log("Input: L2 released (value=\(value))", level: .debug)
                 }
                 leftTriggerPressed = false
             }
@@ -229,12 +256,12 @@ final class ControllerMapper {
             if value > triggerPressThreshold && !rightTriggerPressed {
                 rightTriggerPressed = true
                 if config.debug {
-                    print("Input: R2 pressed (value=\(value))")
+                    AppLog.shared.log("Input: R2 pressed (value=\(value))", level: .debug)
                 }
                 performAction(mappingStore.action(for: .r2), input: .r2, value: value)
             } else if value < triggerReleaseThreshold {
                 if config.debug && rightTriggerPressed {
-                    print("Input: R2 released (value=\(value))")
+                    AppLog.shared.log("Input: R2 released (value=\(value))", level: .debug)
                 }
                 rightTriggerPressed = false
             }
@@ -247,12 +274,12 @@ final class ControllerMapper {
             guard !rightShoulderPressed else { return }
             rightShoulderPressed = true
             if config.debug {
-                print("Input: R1 pressed (value=\(value))")
+                AppLog.shared.log("Input: R1 pressed (value=\(value))", level: .debug)
             }
             performAction(mappingStore.action(for: .r1), input: .r1, value: value)
         } else {
             if config.debug && rightShoulderPressed {
-                print("Input: R1 released (value=\(value))")
+                AppLog.shared.log("Input: R1 released (value=\(value))", level: .debug)
             }
             rightShoulderPressed = false
         }
@@ -264,12 +291,12 @@ final class ControllerMapper {
             guard !leftShoulderPressed else { return }
             leftShoulderPressed = true
             if config.debug {
-                print("Input: L1 pressed (value=\(value))")
+                AppLog.shared.log("Input: L1 pressed (value=\(value))", level: .debug)
             }
             performAction(mappingStore.action(for: .l1), input: .l1, value: value)
         } else {
             if config.debug && leftShoulderPressed {
-                print("Input: L1 released (value=\(value))")
+                AppLog.shared.log("Input: L1 released (value=\(value))", level: .debug)
             }
             leftShoulderPressed = false
         }
@@ -295,6 +322,50 @@ final class ControllerMapper {
         guard xPressed else { return }
         xPressed = false
         performAction(mappingStore.action(for: .x), input: .x, value: value)
+    }
+
+    private func handleLeftStickButton(value: Float, pressed: Bool) {
+        guard isEnabled else { return }
+        if pressed || value > 0.5 {
+            l3Pressed = true
+            return
+        }
+        guard l3Pressed else { return }
+        l3Pressed = false
+        performAction(mappingStore.action(for: .l3), input: .l3, value: value)
+    }
+
+    private func handleRightStickButton(value: Float, pressed: Bool) {
+        guard isEnabled else { return }
+        if pressed || value > 0.5 {
+            r3Pressed = true
+            return
+        }
+        guard r3Pressed else { return }
+        r3Pressed = false
+        performAction(mappingStore.action(for: .r3), input: .r3, value: value)
+    }
+
+    private func handleButtonA(value: Float, pressed: Bool) {
+        guard isEnabled else { return }
+        if pressed || value > 0.5 {
+            aPressed = true
+            return
+        }
+        guard aPressed else { return }
+        aPressed = false
+        performAction(mappingStore.action(for: .a), input: .a, value: value)
+    }
+
+    private func handleButtonB(value: Float, pressed: Bool) {
+        guard isEnabled else { return }
+        if pressed || value > 0.5 {
+            bPressed = true
+            return
+        }
+        guard bPressed else { return }
+        bPressed = false
+        performAction(mappingStore.action(for: .b), input: .b, value: value)
     }
 
     private func handleStartButton(value: Float, pressed: Bool) {
@@ -403,7 +474,7 @@ final class ControllerMapper {
         guard isEnabled else { return }
         guard let source = CGEventSource(stateID: .hidSystemState) else { return }
         if config.debug {
-            print("Send: \(label)")
+            AppLog.shared.log("Send: \(label)", level: .debug)
         }
         let flags = flagsFor(modifiers: modifiers)
         let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
@@ -419,45 +490,45 @@ final class ControllerMapper {
         }
     }
 
+    private func sendCombo(_ combo: KeyCombo, label: String, diagnosticKey: String) {
+        guard let keyCode = KeyCodeResolver.keyCode(for: combo.key) else {
+            AppLog.shared.log("Unrecognized key token: \(combo.key)", level: .warning)
+            return
+        }
+        let modifierCodes = KeyCodeResolver.modifierKeyCodes(for: combo.modifiers)
+        sendCombo(keyCode: keyCode, modifiers: modifierCodes, label: label, diagnosticKey: diagnosticKey)
+    }
+
     private func sendScroll(deltaY: Int32) {
         guard let source = CGEventSource(stateID: .hidSystemState) else { return }
         let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: deltaY, wheel2: 0, wheel3: 0)
         event?.post(tap: .cghidEventTap)
     }
 
-    private func performAction(_ action: ControlAction, input: ControlInput, value: Float) {
+    private func performAction(_ action: MappingAction, input: ControlInput, value: Float) {
         guard isEnabled else { return }
         switch action {
+        case .combo(let combo):
+            sendCombo(combo, label: "\(input.label) -> \(combo.humanReadable)", diagnosticKey: input.label)
         case .spaceLeft:
             if !switchSpace(direction: "prev") && !switchSpaceCgs(direction: "prev") {
-                sendCombo(keyCode: 123, modifiers: [59], label: "\(input.label) -> Ctrl+Left", diagnosticKey: input.label)
+                let fallback = KeyCombo(key: "Left", modifiers: [.control])
+                sendCombo(fallback, label: "\(input.label) -> \(fallback.humanReadable)", diagnosticKey: input.label)
             }
         case .spaceRight:
             if !switchSpace(direction: "next") && !switchSpaceCgs(direction: "next") {
-                sendCombo(keyCode: 124, modifiers: [59], label: "\(input.label) -> Ctrl+Right", diagnosticKey: input.label)
+                let fallback = KeyCombo(key: "Right", modifiers: [.control])
+                sendCombo(fallback, label: "\(input.label) -> \(fallback.humanReadable)", diagnosticKey: input.label)
             }
-        case .ctrlTab:
-            sendCombo(keyCode: 48, modifiers: [59], label: "\(input.label) -> Ctrl+Tab", diagnosticKey: input.label)
-        case .ctrlShiftTab:
-            sendCombo(keyCode: 48, modifiers: [59, 56], label: "\(input.label) -> Ctrl+Shift+Tab", diagnosticKey: input.label)
-        case .cmdTab:
-            sendCombo(keyCode: 48, modifiers: [55], label: "\(input.label) -> Cmd+Tab", diagnosticKey: input.label)
-        case .optionF1:
-            sendCombo(keyCode: 122, modifiers: [58], label: "\(input.label) -> Option+F1", diagnosticKey: input.label)
-        case .returnKey:
-            sendCombo(keyCode: 36, modifiers: [], label: "\(input.label) -> Return", diagnosticKey: input.label)
         case .windowCycle:
             if config.useCgs && skyLight.focusNextWindowInCurrentSpace(debug: config.debug) {
                 if config.debug {
-                    print("CGS focus next window: ok")
+                    AppLog.shared.log("CGS focus next window: ok", level: .debug)
                 }
             } else {
-                sendCombo(keyCode: 118, modifiers: [59], label: "\(input.label) -> Ctrl+F4", diagnosticKey: input.label)
+                let fallback = KeyCombo(key: "F4", modifiers: [.control])
+                sendCombo(fallback, label: "\(input.label) -> \(fallback.humanReadable)", diagnosticKey: input.label)
             }
-        case .arrowUp:
-            sendCombo(keyCode: 126, modifiers: [], label: "\(input.label) -> Arrow Up", diagnosticKey: input.label)
-        case .arrowDown:
-            sendCombo(keyCode: 125, modifiers: [], label: "\(input.label) -> Arrow Down", diagnosticKey: input.label)
         case .scrollY:
             if abs(value) < scrollDeadzone { return }
             let scaled = Int32(value * Float(scrollMaxStep))
@@ -473,13 +544,13 @@ final class ControllerMapper {
         guard config.useYabai else { return false }
         guard let path = yabaiPath else {
             if config.debug {
-                print("Yabai not found; fallback to key combo.")
+                AppLog.shared.log("Yabai not found; fallback to key combo.", level: .debug)
             }
             return false
         }
         let result = runProcess(path: path, arguments: ["-m", "space", "--focus", direction])
         if config.debug {
-            print("Yabai switch \(direction): \(result ? "ok" : "failed")")
+            AppLog.shared.log("Yabai switch \(direction): \(result ? "ok" : "failed")", level: .debug)
         }
         return result
     }
@@ -488,7 +559,7 @@ final class ControllerMapper {
         guard config.useCgs else { return false }
         let result = skyLight.switchSpace(direction: direction, desktopsOnly: config.cgsDesktopsOnly, debug: config.debug)
         if config.debug {
-            print("CGS switch \(direction): \(result ? "ok" : "failed")")
+            AppLog.shared.log("CGS switch \(direction): \(result ? "ok" : "failed")", level: .debug)
         }
         return result
     }
@@ -503,7 +574,7 @@ final class ControllerMapper {
             return process.terminationStatus == 0
         } catch {
             if config.debug {
-                print("Process error: \(error)")
+                AppLog.shared.log("Process error: \(error)", level: .warning)
             }
             return false
         }
@@ -541,12 +612,12 @@ final class ControllerMapper {
         if diagnosticOrder[diagnosticIndex] == expected {
             diagnosticIndex += 1
             if diagnosticIndex < diagnosticOrder.count {
-                print("Diagnostic: press \(diagnosticOrder[diagnosticIndex])")
+                AppLog.shared.log("Diagnostic: press \(diagnosticOrder[diagnosticIndex])", level: .info)
             } else {
-                print("Diagnostic: complete")
+                AppLog.shared.log("Diagnostic: complete", level: .info)
             }
         } else {
-            print("Diagnostic: got \(expected), expected \(diagnosticOrder[diagnosticIndex])")
+            AppLog.shared.log("Diagnostic: got \(expected), expected \(diagnosticOrder[diagnosticIndex])", level: .warning)
         }
     }
 
@@ -562,6 +633,10 @@ final class ControllerMapper {
         rightTriggerPressed = false
         leftShoulderPressed = false
         rightShoulderPressed = false
+        aPressed = false
+        bPressed = false
+        l3Pressed = false
+        r3Pressed = false
         startPressed = false
         dpadUpPressed = false
         dpadDownPressed = false

@@ -55,7 +55,7 @@ final class MenuBarApp: NSObject {
         menu.addItem(setupItem)
         self.setupItem = setupItem
 
-        let configItem = NSMenuItem(title: "Configure Mappings...", action: #selector(openMappings), keyEquivalent: "")
+        let configItem = NSMenuItem(title: "Configure Mappings...", action: #selector(openMappingsWindow), keyEquivalent: "")
         configItem.target = self
         menu.addItem(configItem)
 
@@ -109,6 +109,7 @@ final class MenuBarApp: NSObject {
 
     func start() {
         refreshPermissionsAndMaybeStart()
+        scheduleMappingsAutomationIfNeeded()
     }
 
     @objc private func toggleEnabled(_ sender: NSMenuItem) {
@@ -185,12 +186,20 @@ final class MenuBarApp: NSObject {
         showPermissionsWindow()
     }
 
-    @objc private func openMappings() {
+    @objc private func openMappingsWindow() {
         if mappingsWindow == nil {
             mappingsWindow = MappingsWindowController(store: mappingStore)
         }
         mappingsWindow?.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func openMappings(tabIdentifier: String?) {
+        openMappingsWindow()
+        guard let tabIdentifier else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            self?.mappingsWindow?.selectTab(identifier: tabIdentifier)
+        }
     }
 
     @objc private func openLogs() {
@@ -227,6 +236,21 @@ final class MenuBarApp: NSObject {
             let action = mappingStore.action(for: input)
             item.title = "\(input.label): \(action.label)"
         }
+    }
+
+    private func scheduleMappingsAutomationIfNeeded() {
+        let arguments = CommandLine.arguments
+        guard arguments.contains("--open-mappings") else { return }
+        let tabIdentifier = value(for: "--open-mappings-tab", in: arguments)
+        let delaySeconds = Double(value(for: "--open-mappings-delay", in: arguments) ?? "") ?? 0.3
+        DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds) { [weak self] in
+            self?.openMappings(tabIdentifier: tabIdentifier)
+        }
+    }
+
+    private func value(for flag: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
     }
 
     private static func loadMenuBarImage() -> NSImage? {

@@ -31,6 +31,7 @@ final class ControllerMapper {
     private let mappingStore: MappingStore
     private let yabaiPath: String?
     private let skyLight = SkyLight()
+    private let radialMenuController: RadialMenuController
     private let diagnosticOrder: [String] = ["R2", "R1", "L2", "L1"]
     private var diagnosticIndex = 0
     private var pollTimer: Timer?
@@ -43,6 +44,11 @@ final class ControllerMapper {
         self.config = config
         self.mappingStore = mappingStore
         self.yabaiPath = ControllerMapper.resolveYabaiPath()
+        let radialStore = RadialMenuStore()
+        self.radialMenuController = RadialMenuController(store: radialStore)
+        self.radialMenuController.onActionSelected = { [weak self] action, direction in
+            self?.performRadialAction(action, direction: direction)
+        }
     }
 
     func start() {
@@ -137,6 +143,10 @@ final class ControllerMapper {
             }
         }
 
+        gamepad.leftThumbstick.valueChangedHandler = { [weak self] _, x, y in
+            self?.handleLeftStickInput(x: x, y: y)
+        }
+
         gamepad.buttonY.valueChangedHandler = { [weak self] _, value, pressed in
             self?.handleVoiceInput(value: value, pressed: pressed)
         }
@@ -229,6 +239,8 @@ final class ControllerMapper {
         let xPressed = gamepad.buttonX.isPressed
         let xValue = gamepad.buttonX.value
         let rightStickY = gamepad.rightThumbstick.yAxis.value
+        let leftStickX = gamepad.leftThumbstick.xAxis.value
+        let leftStickY = gamepad.leftThumbstick.yAxis.value
 
         if config.debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || l3Pressed || r3Pressed || aPressed || bPressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed || abs(rightStickY) > scrollDeadzone) {
             AppLog.shared.log("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) L3=\(l3Pressed) R3=\(r3Pressed) A=\(aPressed) B=\(bPressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed) RightY=\(rightStickY)", level: .debug)
@@ -249,6 +261,7 @@ final class ControllerMapper {
         handleDpadUp(value: dpadState.upValue, pressed: dpadState.upPressed)
         handleDpadDown(value: dpadState.downValue, pressed: dpadState.downPressed)
         handleRightStickScroll(value: rightStickY)
+        handleLeftStickInput(x: leftStickX, y: leftStickY)
     }
 
     private func handleTrigger(value: Float, isLeft: Bool) {
@@ -362,6 +375,16 @@ final class ControllerMapper {
     }
 
     private func handleButtonA(value: Float, pressed: Bool) {
+        if radialMenuController.isVisible {
+            if pressed || value > 0.5 {
+                aPressed = true
+                return
+            }
+            guard aPressed else { return }
+            aPressed = false
+            radialMenuController.confirmSelection()
+            return
+        }
         guard shouldHandleInput(.a) else { return }
         if pressed || value > 0.5 {
             aPressed = true
@@ -373,6 +396,16 @@ final class ControllerMapper {
     }
 
     private func handleButtonB(value: Float, pressed: Bool) {
+        if radialMenuController.isVisible {
+            if pressed || value > 0.5 {
+                bPressed = true
+                return
+            }
+            guard bPressed else { return }
+            bPressed = false
+            radialMenuController.cancel()
+            return
+        }
         guard shouldHandleInput(.b) else { return }
         if pressed || value > 0.5 {
             bPressed = true
@@ -463,6 +496,11 @@ final class ControllerMapper {
         }
     }
 
+    private func handleLeftStickInput(x: Float, y: Float) {
+        guard radialMenuController.isVisible else { return }
+        radialMenuController.updateDirection(x: CGFloat(x), y: CGFloat(y))
+    }
+
     private func handleDpadFromGamepad() {
         guard let gamepad = gamepads.first else { return }
         let state = dpadState(gamepad: gamepad)
@@ -524,18 +562,29 @@ final class ControllerMapper {
         if config.debug {
             AppLog.shared.log("Action: \(input.label) -> \(action.label) (enabled=\(isEnabled))", level: .debug)
         }
+        executeAction(action, label: input.label, diagnosticKey: input.label, value: value)
+    }
+
+    private func performRadialAction(_ action: MappingAction, direction: RadialDirection) {
+        if config.debug {
+            AppLog.shared.log("Radial: \(direction.label) -> \(action.label)", level: .debug)
+        }
+        executeAction(action, label: "Radial \(direction.label)", diagnosticKey: direction.label, value: 1.0)
+    }
+
+    private func executeAction(_ action: MappingAction, label: String, diagnosticKey: String, value: Float) {
         switch action {
         case .combo(let combo):
-            sendCombo(combo, label: "\(input.label) -> \(combo.humanReadable)", diagnosticKey: input.label)
+            sendCombo(combo, label: "\(label) -> \(combo.humanReadable)", diagnosticKey: diagnosticKey)
         case .spaceLeft:
             if !switchSpace(direction: "prev") && !switchSpaceCgs(direction: "prev") {
                 let fallback = KeyCombo(key: "Left", modifiers: [.control])
-                sendCombo(fallback, label: "\(input.label) -> \(fallback.humanReadable)", diagnosticKey: input.label)
+                sendCombo(fallback, label: "\(label) -> \(fallback.humanReadable)", diagnosticKey: diagnosticKey)
             }
         case .spaceRight:
             if !switchSpace(direction: "next") && !switchSpaceCgs(direction: "next") {
                 let fallback = KeyCombo(key: "Right", modifiers: [.control])
-                sendCombo(fallback, label: "\(input.label) -> \(fallback.humanReadable)", diagnosticKey: input.label)
+                sendCombo(fallback, label: "\(label) -> \(fallback.humanReadable)", diagnosticKey: diagnosticKey)
             }
         case .windowCycle:
             if config.useCgs && skyLight.focusNextWindowInCurrentSpace(debug: config.debug) {
@@ -544,13 +593,18 @@ final class ControllerMapper {
                 }
             } else {
                 let fallback = KeyCombo(key: "F4", modifiers: [.control])
-                sendCombo(fallback, label: "\(input.label) -> \(fallback.humanReadable)", diagnosticKey: input.label)
+                sendCombo(fallback, label: "\(label) -> \(fallback.humanReadable)", diagnosticKey: diagnosticKey)
             }
         case .toggleEnabled:
             if config.debug {
                 AppLog.shared.log("Toggle enabled -> \(!isEnabled)", level: .debug)
             }
             setEnabled(!isEnabled)
+        case .radialMenu:
+            radialMenuController.toggle()
+            if radialMenuController.isVisible {
+                resetPressedState()
+            }
         case .scrollY:
             if abs(value) < scrollDeadzone { return }
             let scaled = Int32(value * Float(scrollMaxStep))
@@ -655,6 +709,10 @@ final class ControllerMapper {
     }
 
     private func shouldHandleInput(_ input: ControlInput) -> Bool {
+        if radialMenuController.isVisible {
+            let action = mappingStore.action(for: input)
+            return action == .radialMenu
+        }
         if isEnabled {
             return true
         }

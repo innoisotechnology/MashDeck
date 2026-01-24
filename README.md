@@ -18,6 +18,11 @@ Menu bar macOS tool that maps a controller to keyboard shortcuts and system acti
 
 Mappings are configurable from the menu bar: "Configure Mappings..."
 
+## Radial Menu (Eight Directions)
+
+Assign the "Radial Menu" action to any controller input to open the 8-way radial menu.
+Use the left stick to select a direction, press A to confirm, and B to cancel.
+
 ## Build and Run
 
 ```sh
@@ -29,6 +34,25 @@ To build the app bundle and install to /Applications:
 
 ```sh
 ./scripts/build-app.sh
+```
+
+## Release
+
+MashDeck publishes versioned macOS releases (DMG + ZIP) via GitHub Actions.
+
+1. Update `VERSION`.
+2. Create and push a tag (format `vX.Y.Z`), for example:
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The GitHub Actions workflow builds the app and attaches the artifacts to a
+GitHub Release for that tag. To build release artifacts locally:
+
+```sh
+./scripts/build-release.sh 0.2.0
 ```
 
 ## Yabai Space Switching (Optional)

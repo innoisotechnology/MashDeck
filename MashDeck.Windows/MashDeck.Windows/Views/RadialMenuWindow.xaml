@@ -1,0 +1,17 @@
+<Window x:Class="MashDeck.Windows.Views.RadialMenuWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:MashDeck.Windows.Controls"
+        Title="Radial Menu"
+        Width="420" Height="420"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterScreen">
+
+    <Grid>
+        <controls:RadialMenuControl x:Name="RadialMenu"/>
+    </Grid>
+</Window>

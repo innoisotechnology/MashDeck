@@ -5,6 +5,25 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="MashDeck.app"
 APP_DIR="$ROOT/build/app/$APP_NAME"
 BIN="$ROOT/.build/release/controller-mapper"
+INSTALL_APP=1
+
+case "${1:-}" in
+  --no-install|--skip-install)
+    INSTALL_APP=0
+    shift
+    ;;
+esac
+
+VERSION="${MASHDECK_VERSION:-}"
+if [[ -z "$VERSION" && -f "$ROOT/VERSION" ]]; then
+  VERSION="$(cat "$ROOT/VERSION")"
+fi
+if [[ -z "$VERSION" && -n "${GITHUB_REF_NAME:-}" && "${GITHUB_REF_NAME}" == v* ]]; then
+  VERSION="${GITHUB_REF_NAME#v}"
+fi
+VERSION="${VERSION:-0.0.0-dev}"
+
+BUILD_NUMBER="${BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-1}}"
 
 cd "$ROOT"
 
@@ -33,9 +52,9 @@ cat <<'PLIST' > "$APP_DIR/Contents/Info.plist"
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>${BUILD_NUMBER}</string>
     <key>CFBundleIconFile</key>
     <string>MashDeck</string>
     <key>LSUIElement</key>
@@ -46,6 +65,9 @@ cat <<'PLIST' > "$APP_DIR/Contents/Info.plist"
 </plist>
 PLIST
 
-cp -R "$APP_DIR" /Applications/
-
-echo "Installed /Applications/$APP_NAME"
+if [[ "$INSTALL_APP" -eq 1 ]]; then
+  cp -R "$APP_DIR" /Applications/
+  echo "Installed /Applications/$APP_NAME"
+else
+  echo "Built $APP_DIR"
+fi

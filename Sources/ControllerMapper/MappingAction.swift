@@ -7,6 +7,7 @@ enum MappingAction: Equatable {
     case windowCycle
     case toggleEnabled
     case radialMenu
+    case command(String)
     case scrollY
     case none
 
@@ -24,6 +25,13 @@ enum MappingAction: Equatable {
             return "Toggle Enable/Disable"
         case .radialMenu:
             return "Radial Menu"
+        case .command(let command):
+            let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                return "Command"
+            }
+            let clipped = trimmed.count > 36 ? String(trimmed.prefix(36)) + "…" : trimmed
+            return "Command: \(clipped)"
         case .scrollY:
             return "Scroll (variable speed)"
         case .none:
@@ -45,6 +53,8 @@ enum MappingAction: Equatable {
             return "toggleEnabled"
         case .radialMenu:
             return "radialMenu"
+        case .command(let command):
+            return "command:\(Self.encodeCommand(command))"
         case .scrollY:
             return "scrollY"
         case .none:
@@ -87,6 +97,16 @@ enum MappingAction: Equatable {
             return .toggleEnabled
         case "radialMenu":
             return .radialMenu
+        default:
+            break
+        }
+        if value.hasPrefix("command:") {
+            let token = String(value.dropFirst("command:".count))
+            if let command = decodeCommand(token) {
+                return .command(command)
+            }
+        }
+        switch value {
         case "arrowUp":
             return .combo(KeyCombo(key: "Arrow Up", modifiers: []))
         case "arrowDown":
@@ -99,5 +119,17 @@ enum MappingAction: Equatable {
             break
         }
         return nil
+    }
+
+    private static func encodeCommand(_ command: String) -> String {
+        let data = Data(command.utf8)
+        return data.base64EncodedString()
+    }
+
+    private static func decodeCommand(_ token: String) -> String? {
+        guard let data = Data(base64Encoded: token), let command = String(data: data, encoding: .utf8) else {
+            return nil
+        }
+        return command
     }
 }

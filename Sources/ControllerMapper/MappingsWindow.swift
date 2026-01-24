@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 final class MappingsWindowController: NSWindowController {
     private static let defaultSize = NSSize(width: 900, height: 760)
@@ -106,7 +107,8 @@ final class RadialConfigPreview: NSView {
             path.close()
 
             let isSelected = slot.direction == selectedDirection
-            let fillColor = isSelected ? NSColor.systemTeal.withAlphaComponent(0.8) : NSColor(calibratedWhite: 0.2, alpha: 0.7)
+            let baseColor = slot.color ?? NSColor.systemTeal
+            let fillColor = isSelected ? baseColor.withAlphaComponent(0.85) : baseColor.withAlphaComponent(0.6)
             fillColor.setFill()
             path.fill()
 
@@ -144,6 +146,11 @@ final class RadialConfigPreview: NSView {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
 
+        if let imagePath = slot.imagePath, !imagePath.isEmpty, let image = NSImage(contentsOfFile: imagePath) {
+            let imageRect = CGRect(x: point.x - 12, y: point.y - 4, width: 24, height: 24)
+            image.draw(in: imageRect)
+        }
+
         let icon = slot.icon.trimmingCharacters(in: .whitespacesAndNewlines)
         if !icon.isEmpty {
             let iconAttributes: [NSAttributedString.Key: Any] = [
@@ -173,6 +180,7 @@ private enum MappingKind: String {
     case windowCycle
     case toggleEnabled
     case radialMenu
+    case command
     case scrollY
     case none
 
@@ -190,6 +198,8 @@ private enum MappingKind: String {
             return "Toggle Enable/Disable"
         case .radialMenu:
             return "Radial Menu"
+        case .command:
+            return "Command (terminal)"
         case .scrollY:
             return "Scroll (variable speed)"
         case .none:
@@ -204,17 +214,22 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     private var rowControls: [ControlInput: RowControls] = [:]
     private var actionPopupMap: [NSPopUpButton: ControlInput] = [:]
     private var keyFieldMap: [NSTextField: ControlInput] = [:]
+    private var commandFieldMap: [NSTextField: ControlInput] = [:]
     private var modifierButtonMap: [NSButton: (input: ControlInput, modifier: KeyModifier)] = [:]
     private var pendingActions: [ControlInput: MappingAction] = [:]
     private var radialPendingActions: [RadialDirection: MappingAction] = [:]
     private var radialPendingLabels: [RadialDirection: String] = [:]
     private var radialPendingIcons: [RadialDirection: String] = [:]
+    private var radialPendingColors: [RadialDirection: NSColor] = [:]
+    private var radialPendingImagePaths: [RadialDirection: String] = [:]
     private var saveButton: NSButton?
     private weak var tabViewController: NSTabViewController?
     private weak var radialStack: NSStackView?
     private var radialEditorControls: RowControls?
     private var radialLabelField: NSTextField?
     private var radialIconField: NSTextField?
+    private var radialColorWell: NSColorWell?
+    private var radialImageView: NSImageView?
     private var radialPreview: RadialConfigPreview?
     private var selectedRadialDirection: RadialDirection = .north
 
@@ -223,6 +238,8 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         let keyField: NSTextField
         let modifierButtons: [KeyModifier: NSButton]
         let comboStack: NSStackView
+        let commandField: NSTextField
+        let commandStack: NSStackView
     }
 
     init(store: MappingStore) {
@@ -240,6 +257,12 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         }
         self.radialPendingIcons = RadialDirection.allCases.reduce(into: [:]) { result, direction in
             result[direction] = radialStore.icon(for: direction)
+        }
+        self.radialPendingColors = RadialDirection.allCases.reduce(into: [:]) { result, direction in
+            result[direction] = radialStore.color(for: direction) ?? NSColor.systemTeal
+        }
+        self.radialPendingImagePaths = RadialDirection.allCases.reduce(into: [:]) { result, direction in
+            result[direction] = radialStore.imagePath(for: direction) ?? ""
         }
     }
 
@@ -392,7 +415,23 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         comboStack.spacing = 10
         comboStack.alignment = .centerY
 
-        let controlsStack = NSStackView(views: [actionPopup, comboStack])
+        let commandField = NSTextField()
+        commandField.placeholderString = "Command (runs in /bin/zsh -lc)"
+        commandField.font = NSFont.systemFont(ofSize: 13)
+        commandField.isEditable = true
+        commandField.isBordered = true
+        commandField.translatesAutoresizingMaskIntoConstraints = false
+        commandField.widthAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
+        commandField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        commandField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        commandField.delegate = self
+        commandFieldMap[commandField] = input
+
+        let commandStack = NSStackView(views: [commandField])
+        commandStack.orientation = .horizontal
+        commandStack.alignment = .centerY
+
+        let controlsStack = NSStackView(views: [actionPopup, comboStack, commandStack])
         controlsStack.orientation = .vertical
         controlsStack.spacing = 8
         controlsStack.alignment = .leading
@@ -402,7 +441,14 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         row.alignment = .centerY
         row.spacing = 12
 
-        let controls = RowControls(actionPopup: actionPopup, keyField: keyField, modifierButtons: modifierButtons, comboStack: comboStack)
+        let controls = RowControls(
+            actionPopup: actionPopup,
+            keyField: keyField,
+            modifierButtons: modifierButtons,
+            comboStack: comboStack,
+            commandField: commandField,
+            commandStack: commandStack
+        )
         rowControls[input] = controls
 
         applyAction(pendingActions[input] ?? store.action(for: input), to: controls, input: input)
@@ -484,6 +530,21 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         comboStack.spacing = 10
         comboStack.alignment = .centerY
 
+        let commandField = NSTextField()
+        commandField.placeholderString = "Command (runs in /bin/zsh -lc)"
+        commandField.font = NSFont.systemFont(ofSize: 13)
+        commandField.isEditable = true
+        commandField.isBordered = true
+        commandField.translatesAutoresizingMaskIntoConstraints = false
+        commandField.widthAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
+        commandField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        commandField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        commandField.delegate = self
+
+        let commandStack = NSStackView(views: [commandField])
+        commandStack.orientation = .horizontal
+        commandStack.alignment = .centerY
+
         let labelField = NSTextField()
         labelField.placeholderString = "Label (optional)"
         labelField.font = NSFont.systemFont(ofSize: 13)
@@ -508,12 +569,35 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         iconField.delegate = self
         self.radialIconField = iconField
 
-        let metaStack = NSStackView(views: [iconField, labelField])
+        let colorWell = NSColorWell()
+        colorWell.controlSize = .regular
+        colorWell.target = self
+        colorWell.action = #selector(radialColorChanged(_:))
+        self.radialColorWell = colorWell
+
+        let imageView = NSImageView()
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        imageView.wantsLayer = true
+        imageView.layer?.cornerRadius = 4
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        imageView.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        self.radialImageView = imageView
+
+        let imageButton = NSButton(title: "Image…", target: self, action: #selector(selectRadialImage))
+        imageButton.bezelStyle = .rounded
+        imageButton.font = NSFont.systemFont(ofSize: 12)
+
+        let clearButton = NSButton(title: "Clear", target: self, action: #selector(clearRadialImage))
+        clearButton.bezelStyle = .rounded
+        clearButton.font = NSFont.systemFont(ofSize: 12)
+
+        let metaStack = NSStackView(views: [iconField, labelField, colorWell, imageView, imageButton, clearButton])
         metaStack.orientation = .horizontal
         metaStack.spacing = 8
         metaStack.alignment = .centerY
 
-        let controlsStack = NSStackView(views: [actionPopup, comboStack, metaStack])
+        let controlsStack = NSStackView(views: [actionPopup, comboStack, commandStack, metaStack])
         controlsStack.orientation = .vertical
         controlsStack.spacing = 10
         controlsStack.alignment = .leading
@@ -527,7 +611,14 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         editorStack.spacing = 12
         editorStack.alignment = .leading
 
-        radialEditorControls = RowControls(actionPopup: actionPopup, keyField: keyField, modifierButtons: modifierButtons, comboStack: comboStack)
+        radialEditorControls = RowControls(
+            actionPopup: actionPopup,
+            keyField: keyField,
+            modifierButtons: modifierButtons,
+            comboStack: comboStack,
+            commandField: commandField,
+            commandStack: commandStack
+        )
         return editorStack
     }
 
@@ -535,11 +626,11 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         if input == .rightStickY {
             return [.scrollY, .none]
         }
-        return [.combo, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .none]
+        return [.combo, .command, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .none]
     }
 
     private func allowedKindsForRadial() -> [MappingKind] {
-        [.combo, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .none]
+        [.combo, .command, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .none]
     }
 
     private func kind(for action: MappingAction, input: ControlInput) -> MappingKind {
@@ -556,6 +647,8 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return allowedKinds(for: input).contains(.toggleEnabled) ? .toggleEnabled : .none
         case .radialMenu:
             return allowedKinds(for: input).contains(.radialMenu) ? .radialMenu : .none
+        case .command:
+            return allowedKinds(for: input).contains(.command) ? .command : .none
         case .scrollY:
             return .scrollY
         case .none:
@@ -577,6 +670,8 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return .toggleEnabled
         case .radialMenu, .scrollY:
             return .none
+        case .command:
+            return .command
         case .none:
             return .none
         }
@@ -597,12 +692,20 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
                 button.state = combo.modifiers.contains(modifier) ? .on : .off
             }
             setComboControlsEnabled(true, controls: controls)
+            setCommandControlsEnabled(false, controls: controls)
+        case .command(let command):
+            controls.commandField.stringValue = command
+            setComboControlsEnabled(false, controls: controls)
+            setCommandControlsEnabled(true, controls: controls)
         case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu:
             setComboControlsEnabled(false, controls: controls)
+            setCommandControlsEnabled(false, controls: controls)
         case .scrollY:
             setComboControlsEnabled(false, controls: controls)
+            setCommandControlsEnabled(false, controls: controls)
         case .none:
             setComboControlsEnabled(false, controls: controls)
+            setCommandControlsEnabled(false, controls: controls)
         }
     }
 
@@ -621,10 +724,17 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
                 button.state = combo.modifiers.contains(modifier) ? .on : .off
             }
             setComboControlsEnabled(true, controls: controls)
+            setCommandControlsEnabled(false, controls: controls)
+        case .command(let command):
+            controls.commandField.stringValue = command
+            setComboControlsEnabled(false, controls: controls)
+            setCommandControlsEnabled(true, controls: controls)
         case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled:
             setComboControlsEnabled(false, controls: controls)
+            setCommandControlsEnabled(false, controls: controls)
         case .radialMenu, .scrollY, .none:
             setComboControlsEnabled(false, controls: controls)
+            setCommandControlsEnabled(false, controls: controls)
         }
     }
 
@@ -635,6 +745,13 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             button.isEnabled = enabled
             button.alphaValue = enabled ? 1.0 : 0.4
         }
+        controls.comboStack.isHidden = !enabled
+    }
+
+    private func setCommandControlsEnabled(_ enabled: Bool, controls: RowControls) {
+        controls.commandField.isEnabled = enabled
+        controls.commandField.alphaValue = enabled ? 1.0 : 0.4
+        controls.commandStack.isHidden = !enabled
     }
 
     @objc private func actionPopupChanged(_ sender: NSPopUpButton) {
@@ -660,6 +777,10 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         case .radialMenu:
             applyAction(.radialMenu, to: controls, input: input)
             pendingActions[input] = .radialMenu
+        case .command:
+            let command = controls.commandField.stringValue
+            applyAction(.command(command), to: controls, input: input)
+            pendingActions[input] = .command(command)
         case .scrollY:
             applyAction(.scrollY, to: controls, input: input)
             pendingActions[input] = .scrollY
@@ -690,6 +811,10 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         case .toggleEnabled:
             applyRadialAction(.toggleEnabled, to: controls)
             radialPendingActions[selectedRadialDirection] = .toggleEnabled
+        case .command:
+            let command = controls.commandField.stringValue
+            applyRadialAction(.command(command), to: controls)
+            radialPendingActions[selectedRadialDirection] = .command(command)
         case .radialMenu, .scrollY:
             applyRadialAction(.none, to: controls)
             radialPendingActions[selectedRadialDirection] = MappingAction.none
@@ -710,14 +835,50 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         updateComboFromControls(for: selectedRadialDirection)
     }
 
+    @objc private func radialColorChanged(_ sender: NSColorWell) {
+        radialPendingColors[selectedRadialDirection] = sender.color
+        updateSaveState()
+        refreshRadialPreview()
+    }
+
+    @objc private func selectRadialImage() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        if #available(macOS 12.0, *) {
+            panel.allowedContentTypes = [.png, .jpeg, .tiff, .gif, .heic]
+        } else {
+            panel.allowedFileTypes = ["png", "jpg", "jpeg", "tiff", "gif", "heic"]
+        }
+        panel.beginSheetModal(for: view.window ?? NSApp.mainWindow ?? NSWindow()) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            self.storeRadialImage(from: url)
+        }
+    }
+
+    @objc private func clearRadialImage() {
+        radialPendingImagePaths[selectedRadialDirection] = ""
+        radialImageView?.image = nil
+        updateSaveState()
+        refreshRadialPreview()
+    }
+
     func controlTextDidChange(_ obj: Notification) {
         guard let field = obj.object as? NSTextField else { return }
         if let input = keyFieldMap[field] {
             updateComboFromControls(for: input)
             return
         }
+        if let input = commandFieldMap[field] {
+            updateCommandFromControls(for: input)
+            return
+        }
         if field === radialEditorControls?.keyField {
             updateComboFromControls(for: selectedRadialDirection)
+            return
+        }
+        if field === radialEditorControls?.commandField {
+            updateCommandFromControls(for: selectedRadialDirection)
             return
         }
         if field === radialLabelField {
@@ -747,6 +908,14 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         updateSaveState()
     }
 
+    private func updateCommandFromControls(for input: ControlInput) {
+        guard let controls = rowControls[input] else { return }
+        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .command else { return }
+        let command = controls.commandField.stringValue
+        pendingActions[input] = .command(command)
+        updateSaveState()
+    }
+
     private func updateComboFromControls(for direction: RadialDirection) {
         guard let controls = radialEditorControls else { return }
         guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .combo else { return }
@@ -760,6 +929,66 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         radialPendingActions[direction] = .combo(combo)
         updateSaveState()
         refreshRadialPreview()
+    }
+
+    private func updateCommandFromControls(for direction: RadialDirection) {
+        guard let controls = radialEditorControls else { return }
+        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .command else { return }
+        let command = controls.commandField.stringValue
+        radialPendingActions[direction] = .command(command)
+        updateSaveState()
+        refreshRadialPreview()
+    }
+
+    private func storeRadialImage(from url: URL) {
+        guard let image = NSImage(contentsOf: url) else { return }
+        let normalized = normalizedImage(image, size: 32)
+        guard let data = pngData(from: normalized) else { return }
+        do {
+            let directory = try radialImagesDirectory()
+            let filename = "radial-\(selectedRadialDirection.rawValue).png"
+            let fileURL = directory.appendingPathComponent(filename)
+            try data.write(to: fileURL, options: [.atomic])
+            radialPendingImagePaths[selectedRadialDirection] = fileURL.path
+            radialImageView?.image = NSImage(contentsOf: fileURL)
+            updateSaveState()
+            refreshRadialPreview()
+        } catch {
+            presentError(error)
+        }
+    }
+
+    private func radialImagesDirectory() throws -> URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = support.appendingPathComponent("MashDeck").appendingPathComponent("RadialIcons")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func normalizedImage(_ image: NSImage, size: CGFloat) -> NSImage {
+        let targetSize = NSSize(width: size, height: size)
+        let result = NSImage(size: targetSize)
+        result.lockFocus()
+        NSColor.clear.set()
+        NSRect(origin: .zero, size: targetSize).fill()
+        let imageSize = image.size
+        let scale = max(targetSize.width / imageSize.width, targetSize.height / imageSize.height)
+        let scaledSize = NSSize(width: imageSize.width * scale, height: imageSize.height * scale)
+        let origin = NSPoint(
+            x: (targetSize.width - scaledSize.width) / 2,
+            y: (targetSize.height - scaledSize.height) / 2
+        )
+        image.draw(in: NSRect(origin: origin, size: scaledSize))
+        result.unlockFocus()
+        return result
+    }
+
+    private func pngData(from image: NSImage) -> Data? {
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff) else {
+            return nil
+        }
+        return rep.representation(using: .png, properties: [:])
     }
 
     private func comboFromControls(_ controls: RowControls, fallbackKey: String?) -> KeyCombo {
@@ -797,6 +1026,12 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         radialPendingIcons = RadialDirection.allCases.reduce(into: [:]) { result, direction in
             result[direction] = radialStore.defaultIcon(for: direction)
         }
+        radialPendingColors = RadialDirection.allCases.reduce(into: [:]) { result, direction in
+            result[direction] = radialStore.defaultColor(for: direction) ?? NSColor.systemTeal
+        }
+        radialPendingImagePaths = RadialDirection.allCases.reduce(into: [:]) { result, direction in
+            result[direction] = radialStore.defaultImagePath(for: direction) ?? ""
+        }
         for input in ControlInput.allCases {
             guard let controls = rowControls[input] else { continue }
             applyAction(pendingActions[input] ?? .none, to: controls, input: input)
@@ -811,6 +1046,8 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         radialStore.setActions(radialPendingActions)
         radialStore.setLabels(radialPendingLabels)
         radialStore.setIcons(radialPendingIcons)
+        radialStore.setColors(radialPendingColors)
+        radialStore.setImagePaths(radialPendingImagePaths)
         updateSaveState()
     }
 
@@ -878,6 +1115,20 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
                         result[direction] = self.radialStore.icon(for: direction)
                     }
                 }
+                self.radialPendingColors = RadialDirection.allCases.reduce(into: [:]) { result, direction in
+                    if let color = loaded.radialColors[direction] {
+                        result[direction] = color
+                    } else {
+                        result[direction] = self.radialStore.color(for: direction) ?? NSColor.systemTeal
+                    }
+                }
+                self.radialPendingImagePaths = RadialDirection.allCases.reduce(into: [:]) { result, direction in
+                    if let path = loaded.radialImages[direction] {
+                        result[direction] = path
+                    } else {
+                        result[direction] = self.radialStore.imagePath(for: direction) ?? ""
+                    }
+                }
                 for input in ControlInput.allCases {
                     guard let controls = self.rowControls[input] else { continue }
                     self.applyAction(self.pendingActions[input] ?? .none, to: controls, input: input)
@@ -905,7 +1156,15 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         let isDirtyIcons = RadialDirection.allCases.contains { direction in
             radialPendingIcons[direction] != radialStore.icon(for: direction)
         }
-        saveButton.isEnabled = isDirtyInputs || isDirtyRadial || isDirtyLabels || isDirtyIcons
+        let isDirtyColors = RadialDirection.allCases.contains { direction in
+            let pending = (radialPendingColors[direction] ?? NSColor.systemTeal).hexString
+            let stored = (radialStore.color(for: direction) ?? NSColor.systemTeal).hexString
+            return pending != stored
+        }
+        let isDirtyImages = RadialDirection.allCases.contains { direction in
+            radialPendingImagePaths[direction] != (radialStore.imagePath(for: direction) ?? "")
+        }
+        saveButton.isEnabled = isDirtyInputs || isDirtyRadial || isDirtyLabels || isDirtyIcons || isDirtyColors || isDirtyImages
     }
 
     private func selectRadialDirection(_ direction: RadialDirection) {
@@ -920,6 +1179,10 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         applyRadialAction(action, to: controls)
         radialLabelField?.stringValue = radialPendingLabels[direction] ?? radialStore.label(for: direction)
         radialIconField?.stringValue = radialPendingIcons[direction] ?? radialStore.icon(for: direction)
+        let color = radialPendingColors[direction] ?? radialStore.color(for: direction) ?? NSColor.systemTeal
+        radialColorWell?.color = color
+        let imagePath = radialPendingImagePaths[direction] ?? radialStore.imagePath(for: direction) ?? ""
+        radialImageView?.image = imagePath.isEmpty ? nil : NSImage(contentsOfFile: imagePath)
     }
 
     private func refreshRadialPreview() {
@@ -928,7 +1191,9 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
                 direction: direction,
                 action: radialPendingActions[direction] ?? radialStore.action(for: direction),
                 label: radialPendingLabels[direction] ?? radialStore.label(for: direction),
-                icon: radialPendingIcons[direction] ?? radialStore.icon(for: direction)
+                icon: radialPendingIcons[direction] ?? radialStore.icon(for: direction),
+                color: radialPendingColors[direction] ?? radialStore.color(for: direction),
+                imagePath: radialPendingImagePaths[direction] ?? radialStore.imagePath(for: direction)
             )
         }
         radialPreview?.slots = slots
@@ -947,29 +1212,40 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         let radialIcons = RadialDirection.allCases.reduce(into: [String: String]()) { result, direction in
             result[String(direction.rawValue)] = radialPendingIcons[direction] ?? radialStore.icon(for: direction)
         }
+        let radialColors = RadialDirection.allCases.reduce(into: [String: String]()) { result, direction in
+            let color = radialPendingColors[direction] ?? radialStore.color(for: direction) ?? NSColor.systemTeal
+            result[String(direction.rawValue)] = color.hexString
+        }
+        let radialImages = RadialDirection.allCases.reduce(into: [String: String]()) { result, direction in
+            result[String(direction.rawValue)] = radialPendingImagePaths[direction] ?? radialStore.imagePath(for: direction) ?? ""
+        }
         return [
             "mappings": mappingPayload,
             "radial": [
                 "actions": radialActions,
                 "labels": radialLabels,
-                "icons": radialIcons
+                "icons": radialIcons,
+                "colors": radialColors,
+                "images": radialImages
             ]
         ]
     }
 
-    private func loadMappingsPayload(from object: Any) -> (actions: [ControlInput: MappingAction], radialActions: [RadialDirection: MappingAction], radialLabels: [RadialDirection: String], radialIcons: [RadialDirection: String]) {
+    private func loadMappingsPayload(from object: Any) -> (actions: [ControlInput: MappingAction], radialActions: [RadialDirection: MappingAction], radialLabels: [RadialDirection: String], radialIcons: [RadialDirection: String], radialColors: [RadialDirection: NSColor], radialImages: [RadialDirection: String]) {
         if let legacy = object as? [String: String] {
-            return (actions: actionsFromMap(legacy), radialActions: [:], radialLabels: [:], radialIcons: [:])
+            return (actions: actionsFromMap(legacy), radialActions: [:], radialLabels: [:], radialIcons: [:], radialColors: [:], radialImages: [:])
         }
         guard let dict = object as? [String: Any] else {
-            return (actions: [:], radialActions: [:], radialLabels: [:], radialIcons: [:])
+            return (actions: [:], radialActions: [:], radialLabels: [:], radialIcons: [:], radialColors: [:], radialImages: [:])
         }
         let actions = actionsFromMap(dict["mappings"] as? [String: String] ?? [:])
         let radialDict = dict["radial"] as? [String: Any] ?? [:]
         let radialActions = radialActionsFromMap(radialDict["actions"] as? [String: String] ?? [:])
         let radialLabels = radialLabelsFromMap(radialDict["labels"] as? [String: String] ?? [:])
         let radialIcons = radialIconsFromMap(radialDict["icons"] as? [String: String] ?? [:])
-        return (actions: actions, radialActions: radialActions, radialLabels: radialLabels, radialIcons: radialIcons)
+        let radialColors = radialColorsFromMap(radialDict["colors"] as? [String: String] ?? [:])
+        let radialImages = radialImagesFromMap(radialDict["images"] as? [String: String] ?? [:])
+        return (actions: actions, radialActions: radialActions, radialLabels: radialLabels, radialIcons: radialIcons, radialColors: radialColors, radialImages: radialImages)
     }
 
     private func actionsFromMap(_ map: [String: String]) -> [ControlInput: MappingAction] {
@@ -1000,6 +1276,24 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     }
 
     private func radialIconsFromMap(_ map: [String: String]) -> [RadialDirection: String] {
+        var result: [RadialDirection: String] = [:]
+        for (key, value) in map {
+            guard let raw = Int(key), let direction = RadialDirection(rawValue: raw) else { continue }
+            result[direction] = value
+        }
+        return result
+    }
+
+    private func radialColorsFromMap(_ map: [String: String]) -> [RadialDirection: NSColor] {
+        var result: [RadialDirection: NSColor] = [:]
+        for (key, value) in map {
+            guard let raw = Int(key), let direction = RadialDirection(rawValue: raw), let color = NSColor(hex: value) else { continue }
+            result[direction] = color
+        }
+        return result
+    }
+
+    private func radialImagesFromMap(_ map: [String: String]) -> [RadialDirection: String] {
         var result: [RadialDirection: String] = [:]
         for (key, value) in map {
             guard let raw = Int(key), let direction = RadialDirection(rawValue: raw) else { continue }

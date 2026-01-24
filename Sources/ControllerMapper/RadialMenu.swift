@@ -46,11 +46,13 @@ enum RadialDirection: Int, CaseIterable {
     }
 }
 
-struct RadialMenuSlot: Equatable {
+struct RadialMenuSlot {
     let direction: RadialDirection
     let action: MappingAction
     let label: String
     let icon: String
+    let color: NSColor?
+    let imagePath: String?
 
     var displayLabel: String {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -97,13 +99,32 @@ final class RadialMenuStore {
         defaults.set(icon, forKey: iconKey(for: direction))
     }
 
+    func color(for direction: RadialDirection) -> NSColor? {
+        guard let hex = defaults.string(forKey: colorKey(for: direction)) else { return nil }
+        return NSColor(hex: hex)
+    }
+
+    func setColor(_ color: NSColor, for direction: RadialDirection) {
+        defaults.set(color.hexString, forKey: colorKey(for: direction))
+    }
+
+    func imagePath(for direction: RadialDirection) -> String? {
+        defaults.string(forKey: imageKey(for: direction))
+    }
+
+    func setImagePath(_ path: String, for direction: RadialDirection) {
+        defaults.set(path, forKey: imageKey(for: direction))
+    }
+
     func slots() -> [RadialMenuSlot] {
         RadialDirection.allCases.map { direction in
             RadialMenuSlot(
                 direction: direction,
                 action: action(for: direction),
                 label: label(for: direction),
-                icon: icon(for: direction)
+                icon: icon(for: direction),
+                color: color(for: direction),
+                imagePath: imagePath(for: direction)
             )
         }
     }
@@ -126,11 +147,25 @@ final class RadialMenuStore {
         }
     }
 
+    func setColors(_ colors: [RadialDirection: NSColor]) {
+        for (direction, color) in colors {
+            defaults.set(color.hexString, forKey: colorKey(for: direction))
+        }
+    }
+
+    func setImagePaths(_ paths: [RadialDirection: String]) {
+        for (direction, path) in paths {
+            defaults.set(path, forKey: imageKey(for: direction))
+        }
+    }
+
     func resetToDefaults() {
         for direction in RadialDirection.allCases {
             defaults.removeObject(forKey: keyPrefix + String(direction.rawValue))
             defaults.removeObject(forKey: labelKey(for: direction))
             defaults.removeObject(forKey: iconKey(for: direction))
+            defaults.removeObject(forKey: colorKey(for: direction))
+            defaults.removeObject(forKey: imageKey(for: direction))
         }
     }
 
@@ -149,12 +184,30 @@ final class RadialMenuStore {
         return ""
     }
 
+    func defaultColor(for direction: RadialDirection) -> NSColor? {
+        _ = direction
+        return nil
+    }
+
+    func defaultImagePath(for direction: RadialDirection) -> String? {
+        _ = direction
+        return nil
+    }
+
     private func labelKey(for direction: RadialDirection) -> String {
         "\(keyPrefix)label.\(direction.rawValue)"
     }
 
     private func iconKey(for direction: RadialDirection) -> String {
         "\(keyPrefix)icon.\(direction.rawValue)"
+    }
+
+    private func colorKey(for direction: RadialDirection) -> String {
+        "\(keyPrefix)color.\(direction.rawValue)"
+    }
+
+    private func imageKey(for direction: RadialDirection) -> String {
+        "\(keyPrefix)image.\(direction.rawValue)"
     }
 }
 
@@ -310,13 +363,24 @@ final class RadialMenuView: NSView {
             )
 
             let isSelected = slot.direction == selectedDirection
-            let fillColor = isSelected ? NSColor.systemTeal.withAlphaComponent(0.9) : NSColor(calibratedWhite: 0.2, alpha: 0.85)
+            let baseColor = slot.color ?? NSColor.systemTeal
+            let fillColor = isSelected ? baseColor.withAlphaComponent(0.9) : baseColor.withAlphaComponent(0.6)
             fillColor.setFill()
             NSBezierPath(ovalIn: itemRect).fill()
 
             let textColor = isSelected ? NSColor.white : NSColor(calibratedWhite: 0.95, alpha: 0.9)
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = .center
+
+            if let imagePath = slot.imagePath, !imagePath.isEmpty, let image = NSImage(contentsOfFile: imagePath) {
+                let imageRect = CGRect(
+                    x: itemRect.midX - 12,
+                    y: itemRect.midY - 4,
+                    width: 24,
+                    height: 24
+                )
+                image.draw(in: imageRect)
+            }
 
             let icon = slot.icon.trimmingCharacters(in: .whitespacesAndNewlines)
             if !icon.isEmpty {
@@ -362,5 +426,32 @@ final class RadialMenuView: NSView {
             height: titleSize.height
         )
         title.draw(in: titleRect, withAttributes: titleAttributes)
+    }
+}
+
+extension NSColor {
+    var hexString: String {
+        let color = usingColorSpace(.deviceRGB) ?? self
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let r = Int(round(red * 255))
+        let g = Int(round(green * 255))
+        let b = Int(round(blue * 255))
+        return String(format: "#%02X%02X%02X", r, g, b)
+    }
+
+    convenience init?(hex: String) {
+        var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if cleaned.hasPrefix("#") {
+            cleaned.removeFirst()
+        }
+        guard cleaned.count == 6, let value = Int(cleaned, radix: 16) else { return nil }
+        let r = CGFloat((value >> 16) & 0xFF) / 255.0
+        let g = CGFloat((value >> 8) & 0xFF) / 255.0
+        let b = CGFloat(value & 0xFF) / 255.0
+        self.init(red: r, green: g, blue: b, alpha: 1.0)
     }
 }

@@ -605,6 +605,8 @@ final class ControllerMapper {
             if radialMenuController.isVisible {
                 resetPressedState()
             }
+        case .command(let command):
+            runCommand(command)
         case .scrollY:
             if abs(value) < scrollDeadzone { return }
             let scaled = Int32(value * Float(scrollMaxStep))
@@ -653,6 +655,24 @@ final class ControllerMapper {
                 AppLog.shared.log("Process error: \(error)", level: .warning)
             }
             return false
+        }
+    }
+
+    private func runCommand(_ command: String) {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            if config.debug {
+                AppLog.shared.log("Command empty; skipping.", level: .debug)
+            }
+            return
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-lc", trimmed]
+        do {
+            try process.run()
+        } catch {
+            AppLog.shared.log("Command failed: \(error)", level: .warning)
         }
     }
 

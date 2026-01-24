@@ -1,0 +1,6 @@
+# MashDeck Linux Dependencies
+evdev>=1.6.0        # Gamepad input
+python-uinput>=0.11 # Keyboard injection (requires uinput kernel module)
+PyGObject>=3.42     # GTK3 bindings
+pystray>=0.19       # System tray icon
+Pillow>=9.0         # Image handling for tray icon

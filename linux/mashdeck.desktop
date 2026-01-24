@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=MashDeck
+Comment=Map gamepad inputs to keyboard shortcuts
+Exec=mashdeck
+Icon=mashdeck
+Terminal=false
+Type=Application
+Categories=Utility;Game;
+Keywords=gamepad;controller;keyboard;mapper;
+StartupNotify=false

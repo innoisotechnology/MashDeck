@@ -35,6 +35,7 @@ private enum MappingKind: String {
     case spaceLeft
     case spaceRight
     case windowCycle
+    case toggleEnabled
     case scrollY
     case none
 
@@ -48,6 +49,8 @@ private enum MappingKind: String {
             return "Space Right (system)"
         case .windowCycle:
             return "Window Cycle (system)"
+        case .toggleEnabled:
+            return "Toggle Enable/Disable"
         case .scrollY:
             return "Scroll (variable speed)"
         case .none:
@@ -237,7 +240,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         if input == .rightStickY {
             return [.scrollY, .none]
         }
-        return [.combo, .spaceLeft, .spaceRight, .windowCycle, .none]
+        return [.combo, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .none]
     }
 
     private func kind(for action: MappingAction, input: ControlInput) -> MappingKind {
@@ -250,6 +253,8 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return allowedKinds(for: input).contains(.spaceRight) ? .spaceRight : .none
         case .windowCycle:
             return allowedKinds(for: input).contains(.windowCycle) ? .windowCycle : .none
+        case .toggleEnabled:
+            return allowedKinds(for: input).contains(.toggleEnabled) ? .toggleEnabled : .none
         case .scrollY:
             return .scrollY
         case .none:
@@ -272,7 +277,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
                 button.state = combo.modifiers.contains(modifier) ? .on : .off
             }
             setComboControlsEnabled(true, controls: controls)
-        case .spaceLeft, .spaceRight, .windowCycle:
+        case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled:
             setComboControlsEnabled(false, controls: controls)
         case .scrollY:
             setComboControlsEnabled(false, controls: controls)
@@ -307,6 +312,9 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         case .windowCycle:
             applyAction(.windowCycle, to: controls, input: input)
             pendingActions[input] = .windowCycle
+        case .toggleEnabled:
+            applyAction(.toggleEnabled, to: controls, input: input)
+            pendingActions[input] = .toggleEnabled
         case .scrollY:
             applyAction(.scrollY, to: controls, input: input)
             pendingActions[input] = .scrollY

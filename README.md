@@ -90,6 +90,10 @@ swift run controller-mapper --poll-gamepad --debug
 When `--use-cgs` is enabled, L1 will attempt to cycle through all windows in the
 current space using private APIs. It logs the window list when `--debug` is set.
 
+## Known Bugs
+
+- macOS fullscreen apps and MashDeck don’t always play nicely; space switching can be finicky when apps are in fullscreen.
+
 ## Notes
 
 - You must grant Accessibility permissions for the terminal or the built binary to send keystrokes.

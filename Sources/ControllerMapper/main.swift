@@ -7,6 +7,7 @@ final class ControllerMapper {
     private var controllers: [GCController] = []
     private var gamepads: [GCExtendedGamepad] = []
     var onControllersChanged: (([GCController]) -> Void)?
+    var onEnabledChanged: ((Bool) -> Void)?
     private let elementNames = ElementNameResolver()
     private var leftTriggerPressed = false
     private var rightTriggerPressed = false
@@ -35,6 +36,8 @@ final class ControllerMapper {
     private var pollTimer: Timer?
     private var hasPrintedControllerSummary = false
     private var isEnabled = true
+    private var lastIgnoredInput: ControlInput?
+    private var lastIgnoredLogTime: Date?
 
     init(config: ControllerConfig, mappingStore: MappingStore) {
         self.config = config
@@ -122,6 +125,18 @@ final class ControllerMapper {
             self?.handleLeftShoulder(value: value, pressed: pressed)
         }
 
+        if let leftThumbstickButton = gamepad.leftThumbstickButton {
+            leftThumbstickButton.valueChangedHandler = { [weak self] _, value, pressed in
+                self?.handleLeftStickButton(value: value, pressed: pressed)
+            }
+        }
+
+        if let rightThumbstickButton = gamepad.rightThumbstickButton {
+            rightThumbstickButton.valueChangedHandler = { [weak self] _, value, pressed in
+                self?.handleRightStickButton(value: value, pressed: pressed)
+            }
+        }
+
         gamepad.buttonY.valueChangedHandler = { [weak self] _, value, pressed in
             self?.handleVoiceInput(value: value, pressed: pressed)
         }
@@ -193,7 +208,6 @@ final class ControllerMapper {
     }
 
     private func pollGamepadInputs() {
-        guard isEnabled else { return }
         guard let gamepad = gamepads.first else { return }
         let leftValue = gamepad.leftTrigger.value
         let rightValue = gamepad.rightTrigger.value
@@ -238,7 +252,8 @@ final class ControllerMapper {
     }
 
     private func handleTrigger(value: Float, isLeft: Bool) {
-        guard isEnabled else { return }
+        let input: ControlInput = isLeft ? .l2 : .r2
+        guard shouldHandleInput(input) else { return }
         if isLeft {
             if value > triggerPressThreshold && !leftTriggerPressed {
                 leftTriggerPressed = true
@@ -269,7 +284,7 @@ final class ControllerMapper {
     }
 
     private func handleRightShoulder(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.r1) else { return }
         if pressed || value > 0.5 {
             guard !rightShoulderPressed else { return }
             rightShoulderPressed = true
@@ -286,7 +301,7 @@ final class ControllerMapper {
     }
 
     private func handleLeftShoulder(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.l1) else { return }
         if pressed || value > 0.5 {
             guard !leftShoulderPressed else { return }
             leftShoulderPressed = true
@@ -303,7 +318,7 @@ final class ControllerMapper {
     }
 
     private func handleVoiceInput(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.y) else { return }
         if pressed || value > 0.5 {
             guard !voicePressed else { return }
             voicePressed = true
@@ -314,7 +329,7 @@ final class ControllerMapper {
     }
 
     private func handleAltTab(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.x) else { return }
         if pressed || value > 0.5 {
             xPressed = true
             return
@@ -325,7 +340,7 @@ final class ControllerMapper {
     }
 
     private func handleLeftStickButton(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.l3) else { return }
         if pressed || value > 0.5 {
             l3Pressed = true
             return
@@ -336,7 +351,7 @@ final class ControllerMapper {
     }
 
     private func handleRightStickButton(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.r3) else { return }
         if pressed || value > 0.5 {
             r3Pressed = true
             return
@@ -347,7 +362,7 @@ final class ControllerMapper {
     }
 
     private func handleButtonA(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.a) else { return }
         if pressed || value > 0.5 {
             aPressed = true
             return
@@ -358,7 +373,7 @@ final class ControllerMapper {
     }
 
     private func handleButtonB(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.b) else { return }
         if pressed || value > 0.5 {
             bPressed = true
             return
@@ -369,7 +384,7 @@ final class ControllerMapper {
     }
 
     private func handleStartButton(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.start) else { return }
         if pressed || value > 0.5 {
             startPressed = true
             return
@@ -394,7 +409,7 @@ final class ControllerMapper {
     }
 
     private func handleSelectButton(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.select) else { return }
         if pressed || value > 0.5 {
             selectPressed = true
             return
@@ -417,7 +432,7 @@ final class ControllerMapper {
     }
 
     private func handleDpadUp(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.dpadUp) else { return }
         if pressed || value > 0.5 {
             dpadUpPressed = true
             return
@@ -428,7 +443,7 @@ final class ControllerMapper {
     }
 
     private func handleDpadDown(value: Float, pressed: Bool) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.dpadDown) else { return }
         if pressed || value > 0.5 {
             dpadDownPressed = true
             return
@@ -439,7 +454,7 @@ final class ControllerMapper {
     }
 
     private func handleRightStickScroll(value: Float) {
-        guard isEnabled else { return }
+        guard shouldHandleInput(.rightStickY) else { return }
         guard mappingStore.action(for: .rightStickY) == .scrollY else { return }
         if abs(value) < scrollDeadzone { return }
         let scaled = Int32(value * Float(scrollMaxStep))
@@ -506,7 +521,9 @@ final class ControllerMapper {
     }
 
     private func performAction(_ action: MappingAction, input: ControlInput, value: Float) {
-        guard isEnabled else { return }
+        if config.debug {
+            AppLog.shared.log("Action: \(input.label) -> \(action.label) (enabled=\(isEnabled))", level: .debug)
+        }
         switch action {
         case .combo(let combo):
             sendCombo(combo, label: "\(input.label) -> \(combo.humanReadable)", diagnosticKey: input.label)
@@ -529,6 +546,11 @@ final class ControllerMapper {
                 let fallback = KeyCombo(key: "F4", modifiers: [.control])
                 sendCombo(fallback, label: "\(input.label) -> \(fallback.humanReadable)", diagnosticKey: input.label)
             }
+        case .toggleEnabled:
+            if config.debug {
+                AppLog.shared.log("Toggle enabled -> \(!isEnabled)", level: .debug)
+            }
+            setEnabled(!isEnabled)
         case .scrollY:
             if abs(value) < scrollDeadzone { return }
             let scaled = Int32(value * Float(scrollMaxStep))
@@ -623,9 +645,38 @@ final class ControllerMapper {
 
     func setEnabled(_ enabled: Bool) {
         isEnabled = enabled
+        if config.debug {
+            AppLog.shared.log("Enabled set to \(enabled ? "on" : "off")", level: .debug)
+        }
         if !enabled {
             resetPressedState()
         }
+        onEnabledChanged?(enabled)
+    }
+
+    private func shouldHandleInput(_ input: ControlInput) -> Bool {
+        if isEnabled {
+            return true
+        }
+        let action = mappingStore.action(for: input)
+        if case .toggleEnabled = action {
+            return true
+        }
+        if config.debug {
+            let now = Date()
+            let shouldLog: Bool
+            if let lastTime = lastIgnoredLogTime, let lastInput = lastIgnoredInput {
+                shouldLog = lastInput != input || now.timeIntervalSince(lastTime) > 1.0
+            } else {
+                shouldLog = true
+            }
+            if shouldLog {
+                AppLog.shared.log("Ignored: \(input.label) while disabled (action=\(action.label))", level: .debug)
+                lastIgnoredInput = input
+                lastIgnoredLogTime = now
+            }
+        }
+        return false
     }
 
     private func resetPressedState() {

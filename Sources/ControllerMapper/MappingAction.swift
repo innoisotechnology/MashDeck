@@ -5,6 +5,7 @@ enum MappingAction: Equatable {
     case spaceLeft
     case spaceRight
     case windowCycle
+    case toggleEnabled
     case scrollY
     case none
 
@@ -18,6 +19,8 @@ enum MappingAction: Equatable {
             return "Space right (system)"
         case .windowCycle:
             return "Window cycle (system)"
+        case .toggleEnabled:
+            return "Toggle Enable/Disable"
         case .scrollY:
             return "Scroll (variable speed)"
         case .none:
@@ -35,6 +38,8 @@ enum MappingAction: Equatable {
             return "spaceRight"
         case .windowCycle:
             return "windowCycle"
+        case .toggleEnabled:
+            return "toggleEnabled"
         case .scrollY:
             return "scrollY"
         case .none:
@@ -73,6 +78,8 @@ enum MappingAction: Equatable {
             return .combo(KeyCombo(key: "Return", modifiers: []))
         case "windowCycle":
             return .windowCycle
+        case "toggleEnabled":
+            return .toggleEnabled
         case "arrowUp":
             return .combo(KeyCombo(key: "Arrow Up", modifiers: []))
         case "arrowDown":

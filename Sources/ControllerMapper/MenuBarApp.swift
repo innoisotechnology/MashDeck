@@ -1,4 +1,5 @@
 import AppKit
+import GameController
 
 final class MenuBarApp: NSObject {
     private let statusItem: NSStatusItem
@@ -6,7 +7,10 @@ final class MenuBarApp: NSObject {
     private let mappingStore: MappingStore
     private let menu: NSMenu
     private let statusItemMenu: NSMenuItem
+    private let controllerItem: NSMenuItem
     private let menuBarImage: NSImage?
+    private var tintedMenuBarImage: NSImage?
+    private var lastTintColor: NSColor?
     private var mappingItems: [ControlInput: NSMenuItem] = [:]
 
     private var isEnabled: Bool = true
@@ -14,6 +18,9 @@ final class MenuBarApp: NSObject {
     private var permissionsWindow: PermissionsWindowController?
     private var mappingsWindow: MappingsWindowController?
     private var setupItem: NSMenuItem?
+    private var toggleItem: NSMenuItem?
+    private var logsWindow: LogWindowController?
+    private var controllerNames: [String] = []
 
     init(mapper: ControllerMapper, mappingStore: MappingStore) {
         self.mapper = mapper
@@ -21,6 +28,7 @@ final class MenuBarApp: NSObject {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         menu = NSMenu()
         statusItemMenu = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        controllerItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         menuBarImage = MenuBarApp.loadMenuBarImage()
         super.init()
 
@@ -32,13 +40,17 @@ final class MenuBarApp: NSObject {
 
         statusItemMenu.isEnabled = false
         menu.addItem(statusItemMenu)
+        controllerItem.isEnabled = false
+        controllerItem.isHidden = true
+        menu.addItem(controllerItem)
         menu.addItem(NSMenuItem.separator())
 
         let toggleItem = NSMenuItem(title: "Disable", action: #selector(toggleEnabled), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
+        self.toggleItem = toggleItem
 
-        let setupItem = NSMenuItem(title: "Open Setup", action: #selector(openSetup), keyEquivalent: "")
+        let setupItem = NSMenuItem(title: "Permissions…", action: #selector(openSetup), keyEquivalent: "")
         setupItem.target = self
         menu.addItem(setupItem)
         self.setupItem = setupItem
@@ -46,6 +58,10 @@ final class MenuBarApp: NSObject {
         let configItem = NSMenuItem(title: "Configure Mappings...", action: #selector(openMappings), keyEquivalent: "")
         configItem.target = self
         menu.addItem(configItem)
+
+        let logsItem = NSMenuItem(title: "Logs...", action: #selector(openLogs), keyEquivalent: "")
+        logsItem.target = self
+        menu.addItem(logsItem)
 
         let mappingsItem = NSMenuItem(title: "Mappings", action: nil, keyEquivalent: "")
         mappingsItem.isEnabled = false
@@ -74,6 +90,19 @@ final class MenuBarApp: NSObject {
             self?.refreshMappingsMenu()
         }
 
+        mapper.onControllersChanged = { [weak self] controllers in
+            DispatchQueue.main.async {
+                self?.updateControllers(controllers)
+            }
+        }
+        mapper.onEnabledChanged = { [weak self] enabled in
+            DispatchQueue.main.async {
+                self?.isEnabled = enabled
+                self?.toggleItem?.title = enabled ? "Disable" : "Enable"
+                self?.updateStatusLine()
+            }
+        }
+
         updateStatusLine()
         refreshMappingsMenu()
     }
@@ -98,21 +127,42 @@ final class MenuBarApp: NSObject {
         let state = permissionsOk ? (isEnabled ? "On" : "Off") : "Needs Permissions"
         statusItemMenu.title = "Status: \(state)"
         statusItem.button?.toolTip = "MashDeck: \(state)"
-        if menuBarImage == nil {
+        let tintColor: NSColor
+        if !permissionsOk {
+            tintColor = .systemRed
+        } else if !controllerNames.isEmpty {
+            tintColor = .systemGreen
+        } else {
+            tintColor = isEnabled ? .labelColor : .secondaryLabelColor
+        }
+
+        if menuBarImage != nil {
+            statusItem.button?.image = tintedMenuBarImage(for: tintColor)
+            statusItem.button?.image?.isTemplate = false
+        } else {
             let symbolName: String
             if !permissionsOk {
                 symbolName = "bolt.trianglebadge.exclamationmark"
             } else {
                 symbolName = isEnabled ? "bolt.circle" : "bolt.slash.circle"
             }
-            statusItem.button?.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "MashDeck")
-            statusItem.button?.image?.isTemplate = true
+            let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: "MashDeck")
+            let config = NSImage.SymbolConfiguration(paletteColors: [tintColor])
+            statusItem.button?.image = symbol?.withSymbolConfiguration(config)
+            statusItem.button?.image?.isTemplate = false
         }
-        if !permissionsOk {
-            statusItem.button?.contentTintColor = .systemRed
+    }
+
+    private func updateControllers(_ controllers: [GCController]) {
+        controllerNames = controllers.map { $0.vendorName ?? "Controller" }
+        if controllerNames.isEmpty {
+            controllerItem.isHidden = true
+            controllerItem.title = ""
         } else {
-            statusItem.button?.contentTintColor = isEnabled ? .labelColor : .secondaryLabelColor
+            controllerItem.isHidden = false
+            controllerItem.title = "Controller: \(controllerNames.joined(separator: ", "))"
         }
+        updateStatusLine()
     }
 
     private func refreshPermissionsAndMaybeStart() {
@@ -125,10 +175,8 @@ final class MenuBarApp: NSObject {
                 mapper.start()
                 hasStartedMapper = true
             }
-            setupItem?.isHidden = true
             return
         }
-        setupItem?.isHidden = false
 
         showPermissionsWindow()
     }
@@ -145,14 +193,31 @@ final class MenuBarApp: NSObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    @objc private func openLogs() {
+        if logsWindow == nil {
+            logsWindow = LogWindowController()
+        }
+        logsWindow?.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     private func showPermissionsWindow() {
         if permissionsWindow == nil {
-            let window = PermissionsWindowController { [weak self] in
-                self?.refreshPermissionsAndMaybeStart()
-            }
+            let window = PermissionsWindowController(
+                onReady: { [weak self] in
+                    self?.refreshPermissionsAndMaybeStart()
+                },
+                diagnosticsProvider: { [weak self] in
+                    self?.buildDiagnostics() ?? "Diagnostics unavailable."
+                },
+                openLogsHandler: { [weak self] in
+                    self?.openLogs()
+                }
+            )
             permissionsWindow = window
         }
         permissionsWindow?.showWindow(nil)
+        permissionsWindow?.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -180,10 +245,48 @@ final class MenuBarApp: NSObject {
         return nil
     }
 
+    private func tintedMenuBarImage(for color: NSColor) -> NSImage? {
+        if let lastTintColor, lastTintColor.isEqual(color), let tintedMenuBarImage {
+            return tintedMenuBarImage
+        }
+        guard let menuBarImage else { return nil }
+        let image = NSImage(size: menuBarImage.size)
+        image.lockFocus()
+        let rect = NSRect(origin: .zero, size: menuBarImage.size)
+        menuBarImage.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
+        color.set()
+        rect.fill(using: .sourceAtop)
+        image.unlockFocus()
+        lastTintColor = color
+        tintedMenuBarImage = image
+        return image
+    }
+
     private static func versionLine() -> String? {
         guard let info = Bundle.main.infoDictionary else { return nil }
         let version = info["CFBundleShortVersionString"] as? String ?? "0.1"
         let build = info["CFBundleVersion"] as? String ?? "1"
         return "Version \(version) (\(build))"
+    }
+
+    private func buildDiagnostics() -> String {
+        let bundle = Bundle.main
+        let version = bundle.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1"
+        let build = bundle.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        let bundleId = bundle.bundleIdentifier ?? "unknown"
+        let permissionsOk = Permissions.accessibilityEnabled() && Permissions.inputMonitoringEnabled()
+        let controllerLine = controllerNames.isEmpty ? "none" : controllerNames.joined(separator: ", ")
+        let enabledState = isEnabled ? "enabled" : "disabled"
+        let permissionsState = permissionsOk ? "ok" : "missing"
+        return """
+MashDeck Diagnostics
+App Version: \(version) (\(build))
+Bundle ID: \(bundleId)
+Permissions: \(permissionsState)
+Accessibility: \(Permissions.accessibilityEnabled() ? "enabled" : "not enabled")
+Input Monitoring: \(Permissions.inputMonitoringEnabled() ? "enabled" : "not enabled")
+Controller(s): \(controllerLine)
+Mapper State: \(enabledState)
+"""
     }
 }

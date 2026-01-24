@@ -16,11 +16,11 @@ final class LogWindowController: NSWindowController {
         textView.isEditable = false
         textView.isSelectable = true
         textView.font = MashDeckDesign.Typography.mono(size: 12)
-        textView.textColor = MashDeckDesign.Colors.success
-        textView.backgroundColor = MashDeckDesign.Colors.backgroundDeep
+        textView.textColor = MashDeckDesign.Colors.textPrimary
+        textView.backgroundColor = .clear
+        textView.drawsBackground = false
         textView.textContainerInset = NSSize(width: 16, height: 16)
         textView.autoresizingMask = [.width, .height]
-        textView.drawsBackground = true
         scrollView.documentView = textView
 
         let window = NSWindow(
@@ -29,38 +29,43 @@ final class LogWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = ""
+        window.title = "System Logs"
         window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.backgroundColor = MashDeckDesign.Colors.backgroundDeep
+        window.titleVisibility = .visible
+        // Transparent window for Liquid Glass effect
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
         window.minSize = NSSize(width: 600, height: 300)
 
-        // Create container with header
-        let container = NSView()
-        container.wantsLayer = true
-        container.layer?.backgroundColor = MashDeckDesign.Colors.backgroundDeep.cgColor
+        // Create container with glass background
+        let glassBackground = NSVisualEffectView(frame: .zero)
+        glassBackground.material = .sidebar
+        glassBackground.blendingMode = .behindWindow
+        glassBackground.state = .active
+        glassBackground.wantsLayer = true
 
         let header = LogHeaderView()
         header.translatesAutoresizingMaskIntoConstraints = false
 
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
-        container.addSubview(header)
-        container.addSubview(scrollView)
+        glassBackground.addSubview(header)
+        glassBackground.addSubview(scrollView)
 
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: container.topAnchor),
-            header.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            header.heightAnchor.constraint(equalToConstant: 52),
+            header.topAnchor.constraint(equalTo: glassBackground.topAnchor),
+            header.leadingAnchor.constraint(equalTo: glassBackground.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: glassBackground.trailingAnchor),
+            header.heightAnchor.constraint(equalToConstant: 48),
 
             scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+            scrollView.leadingAnchor.constraint(equalTo: glassBackground.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: glassBackground.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: glassBackground.bottomAnchor)
         ])
 
-        window.contentView = container
+        window.contentView = glassBackground
         window.center()
 
         super.init(window: window)
@@ -123,7 +128,7 @@ final class LogWindowController: NSWindowController {
         ]
         result.append(NSAttributedString(string: "[\(timestamp)] ", attributes: timestampAttrs))
 
-        // Level indicator
+        // Level indicator with system colors
         let levelColor: NSColor
         let levelSymbol: String
         switch entry.level {
@@ -131,7 +136,7 @@ final class LogWindowController: NSWindowController {
             levelColor = MashDeckDesign.Colors.textMuted
             levelSymbol = "DBG"
         case .info:
-            levelColor = MashDeckDesign.Colors.accentCyan
+            levelColor = MashDeckDesign.Colors.info
             levelSymbol = "INF"
         case .warning:
             levelColor = MashDeckDesign.Colors.warning
@@ -163,19 +168,26 @@ final class LogWindowController: NSWindowController {
     }
 }
 
-// MARK: - Log Header View
+// MARK: - Liquid Glass Log Header View
 
-private final class LogHeaderView: NSView {
+private final class LogHeaderView: NSVisualEffectView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
+        setupGlass()
         setupViews()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
-        wantsLayer = true
+        setupGlass()
         setupViews()
+    }
+
+    private func setupGlass() {
+        wantsLayer = true
+        material = .headerView
+        blendingMode = .withinWindow
+        state = .active
     }
 
     private func setupViews() {
@@ -190,7 +202,7 @@ private final class LogHeaderView: NSView {
         indicator.translatesAutoresizingMaskIntoConstraints = false
 
         let liveLabel = NSTextField(labelWithString: "LIVE")
-        liveLabel.font = MashDeckDesign.Typography.mono(size: 10)
+        liveLabel.font = MashDeckDesign.Typography.rounded(size: 10, weight: .medium)
         liveLabel.textColor = MashDeckDesign.Colors.success
         liveLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -211,19 +223,12 @@ private final class LogHeaderView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
         let bounds = self.bounds
 
-        // Background
-        MashDeckDesign.Colors.backgroundSecondary.setFill()
-        bounds.fill()
-
-        // Bottom border with gradient
-        let lineGradient = NSGradient(colors: [
-            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.0),
-            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.4),
-            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.4),
-            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.0)
-        ])
-        lineGradient?.draw(in: NSRect(x: 0, y: 0, width: bounds.width, height: 1), angle: 0)
+        // Subtle bottom separator
+        let separatorColor = MashDeckDesign.Colors.borderSubtle
+        separatorColor.setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
     }
 }

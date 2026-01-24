@@ -32,7 +32,10 @@ final class PermissionsWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.level = .floating
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.backgroundColor = MashDeckDesign.Colors.backgroundPrimary
+        // Transparent window for Liquid Glass effect
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
         super.init(window: window)
         window.center()
         window.contentView = buildContentView()
@@ -74,9 +77,12 @@ final class PermissionsWindowController: NSWindowController {
     }
 
     private func buildContentView() -> NSView {
-        let container = NSView()
+        // Use NSVisualEffectView as base for glass blur
+        let container = NSVisualEffectView()
+        container.material = .sidebar
+        container.blendingMode = .behindWindow
+        container.state = .active
         container.wantsLayer = true
-        container.layer?.backgroundColor = MashDeckDesign.Colors.backgroundPrimary.cgColor
 
         // Header section with gradient accent
         let headerView = buildHeader()
@@ -364,64 +370,45 @@ final class PermissionsWindowController: NSWindowController {
     }
 }
 
-// MARK: - Gradient Header View
+// MARK: - Liquid Glass Header View
 
-private final class GradientHeaderView: NSView {
+private final class GradientHeaderView: NSVisualEffectView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
+        setupGlass()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+        setupGlass()
+    }
+
+    private func setupGlass() {
         wantsLayer = true
+        material = .headerView
+        blendingMode = .withinWindow
+        state = .active
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
         let bounds = self.bounds
 
-        // Gradient background
-        let gradient = NSGradient(colors: [
-            MashDeckDesign.Colors.backgroundSecondary,
-            MashDeckDesign.Colors.backgroundPrimary
-        ])
-        gradient?.draw(in: bounds, angle: 270)
-
-        // Accent line at bottom
-        let linePath = NSBezierPath()
-        linePath.move(to: NSPoint(x: 0, y: 0))
-        linePath.line(to: NSPoint(x: bounds.width, y: 0))
-
+        // Subtle accent line at bottom using system accent
+        let accentColor = NSColor.controlAccentColor
         let lineGradient = NSGradient(colors: [
-            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.0),
-            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.6),
-            MashDeckDesign.Colors.accentViolet.withAlphaComponent(0.6),
-            MashDeckDesign.Colors.accentViolet.withAlphaComponent(0.0)
+            accentColor.withAlphaComponent(0.0),
+            accentColor.withAlphaComponent(0.4),
+            accentColor.withAlphaComponent(0.4),
+            accentColor.withAlphaComponent(0.0)
         ])
-        NSGraphicsContext.saveGraphicsState()
-        linePath.lineWidth = 2
-        lineGradient?.draw(in: NSRect(x: 0, y: 0, width: bounds.width, height: 2), angle: 0)
-        NSGraphicsContext.restoreGraphicsState()
+        lineGradient?.draw(in: NSRect(x: 0, y: 0, width: bounds.width, height: 1), angle: 0)
 
-        // Subtle grid pattern
-        drawGridPattern(in: bounds)
-    }
-
-    private func drawGridPattern(in bounds: NSRect) {
-        let spacing: CGFloat = 24
-        NSColor.white.withAlphaComponent(0.02).setStroke()
-
-        let path = NSBezierPath()
-        path.lineWidth = 0.5
-
-        for x in stride(from: 0, to: bounds.width, by: spacing) {
-            path.move(to: NSPoint(x: x, y: 0))
-            path.line(to: NSPoint(x: x, y: bounds.height))
-        }
-        for y in stride(from: 0, to: bounds.height, by: spacing) {
-            path.move(to: NSPoint(x: 0, y: y))
-            path.line(to: NSPoint(x: bounds.width, y: y))
-        }
-        path.stroke()
+        // Top specular highlight for glass effect
+        let highlightGradient = NSGradient(colors: [
+            NSColor.white.withAlphaComponent(0.08),
+            NSColor.white.withAlphaComponent(0.0)
+        ])
+        highlightGradient?.draw(in: NSRect(x: 0, y: bounds.height - 40, width: bounds.width, height: 40), angle: 270)
     }
 }

@@ -459,64 +459,82 @@ final class RadialMenuView: NSView {
     private func drawBackground(context: CGContext, bounds: CGRect, center: CGPoint, radius: CGFloat) {
         let scale = animationProgress
 
-        // Outer glow ring
-        let glowRadius = radius + 30 * scale
-        let glowColors = [
-            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.0).cgColor,
-            MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.08 * scale).cgColor,
-            MashDeckDesign.Colors.accentViolet.withAlphaComponent(0.05 * scale).cgColor,
-            MashDeckDesign.Colors.accentViolet.withAlphaComponent(0.0).cgColor
+        // Soft outer shadow/glow for depth
+        let shadowRadius = radius + 20 * scale
+        let shadowColors = [
+            NSColor.black.withAlphaComponent(0.0).cgColor,
+            NSColor.black.withAlphaComponent(0.15 * scale).cgColor
         ]
-        let glowGradient = CGGradient(
+        let shadowGradient = CGGradient(
             colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: glowColors as CFArray,
-            locations: [0.0, 0.5, 0.8, 1.0]
+            colors: shadowColors as CFArray,
+            locations: [0.7, 1.0]
         )!
         context.drawRadialGradient(
-            glowGradient,
+            shadowGradient,
             startCenter: center,
-            startRadius: radius * 0.8,
+            startRadius: radius * 0.9,
             endCenter: center,
-            endRadius: glowRadius,
+            endRadius: shadowRadius,
             options: []
         )
 
-        // Main background circle
+        // Main glass background circle
         let bgPath = CGMutablePath()
         bgPath.addEllipse(in: CGRect(
-            x: center.x - radius - 10,
-            y: center.y - radius - 10,
-            width: (radius + 10) * 2,
-            height: (radius + 10) * 2
+            x: center.x - radius - 8,
+            y: center.y - radius - 8,
+            width: (radius + 8) * 2,
+            height: (radius + 8) * 2
         ))
 
+        // Glass fill with translucent appearance
         context.saveGState()
         context.addPath(bgPath)
-        context.setFillColor(MashDeckDesign.Colors.backgroundDeep.withAlphaComponent(0.85 * scale).cgColor)
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let bgColor = isDark
+            ? NSColor(white: 0.12, alpha: 0.92 * scale)
+            : NSColor(white: 0.98, alpha: 0.92 * scale)
+        context.setFillColor(bgColor.cgColor)
         context.fillPath()
         context.restoreGState()
 
-        // Subtle grid pattern
+        // Subtle specular highlight on top edge
         context.saveGState()
-        context.addPath(bgPath)
+        let highlightPath = CGMutablePath()
+        highlightPath.addEllipse(in: CGRect(
+            x: center.x - radius,
+            y: center.y - radius,
+            width: radius * 2,
+            height: radius * 2
+        ))
+        context.addPath(highlightPath)
         context.clip()
-        drawGridPattern(context: context, bounds: bounds, alpha: 0.03 * scale)
+
+        let highlightColors = [
+            NSColor.white.withAlphaComponent(0.15 * scale).cgColor,
+            NSColor.white.withAlphaComponent(0.0).cgColor
+        ]
+        let highlightGradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: highlightColors as CFArray,
+            locations: [0.0, 0.5]
+        )!
+        context.drawLinearGradient(
+            highlightGradient,
+            start: CGPoint(x: center.x, y: center.y + radius),
+            end: CGPoint(x: center.x, y: center.y - radius * 0.3),
+            options: []
+        )
         context.restoreGState()
-    }
 
-    private func drawGridPattern(context: CGContext, bounds: CGRect, alpha: CGFloat) {
-        let spacing: CGFloat = 20
-        context.setStrokeColor(NSColor.white.withAlphaComponent(alpha).cgColor)
+        // Subtle border ring
+        context.addPath(bgPath)
+        let borderColor = isDark
+            ? NSColor.white.withAlphaComponent(0.15 * scale)
+            : NSColor.black.withAlphaComponent(0.08 * scale)
+        context.setStrokeColor(borderColor.cgColor)
         context.setLineWidth(0.5)
-
-        for x in stride(from: 0, to: bounds.width, by: spacing) {
-            context.move(to: CGPoint(x: x, y: 0))
-            context.addLine(to: CGPoint(x: x, y: bounds.height))
-        }
-        for y in stride(from: 0, to: bounds.height, by: spacing) {
-            context.move(to: CGPoint(x: 0, y: y))
-            context.addLine(to: CGPoint(x: bounds.width, y: y))
-        }
         context.strokePath()
     }
 
@@ -535,9 +553,9 @@ final class RadialMenuView: NSView {
         let startAngle = slot.direction.angleRadians - segmentAngle / 2 + gapAngle
         let endAngle = slot.direction.angleRadians + segmentAngle / 2 - gapAngle
 
-        // Segment scale animation
+        // Segment scale animation - more subtle for Liquid Glass
         let baseScale = animationProgress
-        let selectionScale: CGFloat = isSelected ? 1.0 + sin(selectionPulse) * 0.02 : 1.0
+        let selectionScale: CGFloat = isSelected ? 1.0 + sin(selectionPulse) * 0.015 : 1.0
         let scale = baseScale * selectionScale
 
         let scaledOuter = innerRadius + (outerRadius - innerRadius) * scale
@@ -549,24 +567,34 @@ final class RadialMenuView: NSView {
         path.addArc(center: center, radius: scaledInner, startAngle: endAngle, endAngle: startAngle, clockwise: true)
         path.closeSubpath()
 
-        // Get slot color with fallback to design system colors
+        // Get slot color with fallback to system colors
         let baseColor = slot.color ?? MashDeckDesign.Colors.radialSlotColors[index % MashDeckDesign.Colors.radialSlotColors.count]
-        let fillAlpha: CGFloat = isSelected ? 0.85 : 0.55
-        let fillColor = baseColor.withAlphaComponent(fillAlpha * scale)
 
-        // Draw segment fill with gradient
+        // Liquid Glass style: translucent tinted fill
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let fillAlpha: CGFloat = isSelected ? 0.35 : 0.18
+        let tintColor = baseColor.withAlphaComponent(fillAlpha * scale)
+
+        // Draw segment fill with subtle tint
+        context.saveGState()
+        context.addPath(path)
+        context.setFillColor(tintColor.cgColor)
+        context.fillPath()
+        context.restoreGState()
+
+        // Draw subtle inner highlight for glass effect
         context.saveGState()
         context.addPath(path)
         context.clip()
 
-        let gradientColors = [
-            fillColor.cgColor,
-            fillColor.blended(withFraction: 0.3, of: MashDeckDesign.Colors.backgroundDeep)?.cgColor ?? fillColor.cgColor
+        let highlightColors = [
+            NSColor.white.withAlphaComponent(isSelected ? 0.12 * scale : 0.06 * scale).cgColor,
+            NSColor.white.withAlphaComponent(0.0).cgColor
         ]
-        let gradient = CGGradient(
+        let highlightGradient = CGGradient(
             colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: gradientColors as CFArray,
-            locations: [0.0, 1.0]
+            colors: highlightColors as CFArray,
+            locations: [0.0, 0.6]
         )!
 
         let gradientStart = CGPoint(
@@ -577,26 +605,32 @@ final class RadialMenuView: NSView {
             x: center.x + cos(slot.direction.angleRadians) * scaledOuter,
             y: center.y + sin(slot.direction.angleRadians) * scaledOuter
         )
-
-        context.drawLinearGradient(gradient, start: gradientStart, end: gradientEnd, options: [])
+        context.drawLinearGradient(highlightGradient, start: gradientEnd, end: gradientStart, options: [])
         context.restoreGState()
 
-        // Draw segment border
+        // Draw segment border - subtle for unselected, accent for selected
         context.addPath(path)
-        let borderColor = isSelected ? baseColor : MashDeckDesign.Colors.borderMedium
-        context.setStrokeColor(borderColor.withAlphaComponent(scale).cgColor)
-        context.setLineWidth(isSelected ? 2 : 1)
+        let borderAlpha: CGFloat = isSelected ? 0.6 : (isDark ? 0.15 : 0.1)
+        let borderColor = isSelected ? baseColor.withAlphaComponent(borderAlpha * scale) : (isDark ? NSColor.white : NSColor.black).withAlphaComponent(borderAlpha * scale)
+        context.setStrokeColor(borderColor.cgColor)
+        context.setLineWidth(isSelected ? 1.5 : 0.5)
         context.strokePath()
 
-        // Draw glow for selected segment
+        // Soft inner glow for selected segment
         if isSelected {
             context.saveGState()
-            let glowPath = CGMutablePath()
-            glowPath.addArc(center: center, radius: scaledOuter + 4, startAngle: startAngle - 0.05, endAngle: endAngle + 0.05, clockwise: false)
-            context.addPath(glowPath)
-            context.setStrokeColor(baseColor.withAlphaComponent(0.6 * scale).cgColor)
-            context.setLineWidth(6)
-            context.strokePath()
+            context.addPath(path)
+            context.clip()
+            let glowColors = [
+                baseColor.withAlphaComponent(0.0).cgColor,
+                baseColor.withAlphaComponent(0.15 * scale).cgColor
+            ]
+            let glowGradient = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: glowColors as CFArray,
+                locations: [0.3, 1.0]
+            )!
+            context.drawLinearGradient(glowGradient, start: gradientStart, end: gradientEnd, options: [])
             context.restoreGState()
         }
 
@@ -654,8 +688,9 @@ final class RadialMenuView: NSView {
     private func drawCenterHub(context: CGContext, center: CGPoint, radius: CGFloat) {
         let scale = animationProgress
         let scaledRadius = radius * scale
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 
-        // Hub background
+        // Hub background path
         let hubPath = CGMutablePath()
         hubPath.addEllipse(in: CGRect(
             x: center.x - scaledRadius,
@@ -664,41 +699,54 @@ final class RadialMenuView: NSView {
             height: scaledRadius * 2
         ))
 
-        // Gradient fill for hub
-        let hubColors = [
-            MashDeckDesign.Colors.backgroundTertiary.cgColor,
-            MashDeckDesign.Colors.backgroundSecondary.cgColor
-        ]
-        let hubGradient = CGGradient(
-            colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: hubColors as CFArray,
-            locations: [0.0, 1.0]
-        )!
+        // Glass fill for hub
+        context.saveGState()
+        context.addPath(hubPath)
+        let hubColor = isDark
+            ? NSColor(white: 0.18, alpha: 0.95 * scale)
+            : NSColor(white: 0.96, alpha: 0.95 * scale)
+        context.setFillColor(hubColor.cgColor)
+        context.fillPath()
+        context.restoreGState()
 
+        // Top specular highlight
         context.saveGState()
         context.addPath(hubPath)
         context.clip()
-        context.drawRadialGradient(
-            hubGradient,
-            startCenter: center,
-            startRadius: 0,
-            endCenter: center,
-            endRadius: scaledRadius,
+        let highlightColors = [
+            NSColor.white.withAlphaComponent(0.25 * scale).cgColor,
+            NSColor.white.withAlphaComponent(0.0).cgColor
+        ]
+        let highlightGradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: highlightColors as CFArray,
+            locations: [0.0, 0.6]
+        )!
+        context.drawLinearGradient(
+            highlightGradient,
+            start: CGPoint(x: center.x, y: center.y + scaledRadius),
+            end: CGPoint(x: center.x, y: center.y),
             options: []
         )
         context.restoreGState()
 
-        // Hub border with glow
+        // Subtle hub border
         context.addPath(hubPath)
-        context.setStrokeColor(MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.5 * scale).cgColor)
-        context.setLineWidth(2)
+        let borderColor = isDark
+            ? NSColor.white.withAlphaComponent(0.2 * scale)
+            : NSColor.black.withAlphaComponent(0.1 * scale)
+        context.setStrokeColor(borderColor.cgColor)
+        context.setLineWidth(0.5)
         context.strokePath()
 
-        // Center text
+        // Center text with system accent color when selected
         let title = selectedDirection?.label ?? "Select"
+        let textColor = selectedDirection != nil
+            ? NSColor.controlAccentColor.withAlphaComponent(scale)
+            : MashDeckDesign.Colors.textSecondary.withAlphaComponent(scale)
         let titleAttributes: [NSAttributedString.Key: Any] = [
-            .font: MashDeckDesign.Typography.mono(size: 11),
-            .foregroundColor: MashDeckDesign.Colors.textSecondary.withAlphaComponent(scale)
+            .font: MashDeckDesign.Typography.rounded(size: 11, weight: .medium),
+            .foregroundColor: textColor
         ]
         let titleSize = title.size(withAttributes: titleAttributes)
         let titleRect = CGRect(
@@ -712,35 +760,48 @@ final class RadialMenuView: NSView {
 
     private func drawSelectionIndicator(context: CGContext, direction: RadialDirection, center: CGPoint, outerRadius: CGFloat) {
         let angle = direction.angleRadians
-        let indicatorRadius = outerRadius + 15
+        let indicatorRadius = outerRadius + 12
+        let accentColor = NSColor.controlAccentColor
 
-        // Animated pulse ring
-        let pulseScale = 1.0 + sin(selectionPulse * 2) * 0.1
-        let pulseRadius = indicatorRadius * pulseScale
+        // Subtle animated pulse
+        let pulseScale = 1.0 + sin(selectionPulse * 1.5) * 0.08
 
-        let indicatorPath = CGMutablePath()
-        indicatorPath.addEllipse(in: CGRect(
-            x: center.x + cos(angle) * indicatorRadius - 6,
-            y: center.y + sin(angle) * indicatorRadius - 6,
-            width: 12,
-            height: 12
-        ))
-
-        // Outer glow
+        // Soft outer glow
         context.saveGState()
         context.addEllipse(in: CGRect(
-            x: center.x + cos(angle) * indicatorRadius - 10 * pulseScale,
-            y: center.y + sin(angle) * indicatorRadius - 10 * pulseScale,
-            width: 20 * pulseScale,
-            height: 20 * pulseScale
+            x: center.x + cos(angle) * indicatorRadius - 8 * pulseScale,
+            y: center.y + sin(angle) * indicatorRadius - 8 * pulseScale,
+            width: 16 * pulseScale,
+            height: 16 * pulseScale
         ))
-        context.setFillColor(MashDeckDesign.Colors.accentCyan.withAlphaComponent(0.3).cgColor)
+        context.setFillColor(accentColor.withAlphaComponent(0.25).cgColor)
         context.fillPath()
         context.restoreGState()
 
-        // Core indicator
+        // Glass-style indicator dot
+        let indicatorPath = CGMutablePath()
+        indicatorPath.addEllipse(in: CGRect(
+            x: center.x + cos(angle) * indicatorRadius - 5,
+            y: center.y + sin(angle) * indicatorRadius - 5,
+            width: 10,
+            height: 10
+        ))
+
+        // Fill with accent color
         context.addPath(indicatorPath)
-        context.setFillColor(MashDeckDesign.Colors.accentCyan.cgColor)
+        context.setFillColor(accentColor.cgColor)
+        context.fillPath()
+
+        // Specular highlight on indicator
+        let highlightPath = CGMutablePath()
+        highlightPath.addEllipse(in: CGRect(
+            x: center.x + cos(angle) * indicatorRadius - 3,
+            y: center.y + sin(angle) * indicatorRadius,
+            width: 4,
+            height: 3
+        ))
+        context.addPath(highlightPath)
+        context.setFillColor(NSColor.white.withAlphaComponent(0.5).cgColor)
         context.fillPath()
     }
 }

@@ -1,101 +1,111 @@
 import AppKit
 
 // MARK: - MashDeck Design System
-// A bold, gaming-inspired aesthetic with neon accents and dark themes
+// Aligned with Apple's Liquid Glass design principles
+// Uses system materials, colors, and standard components that automatically
+// adopt Liquid Glass appearance on macOS Tahoe and later.
 
 enum MashDeckDesign {
 
     // MARK: - Color Palette
+    // Use semantic system colors that adapt to Liquid Glass materials
     enum Colors {
-        // Base colors - deep dark theme
-        static let backgroundDeep = NSColor(hex: "#0A0A0F")!
-        static let backgroundPrimary = NSColor(hex: "#12121A")!
-        static let backgroundSecondary = NSColor(hex: "#1A1A24")!
-        static let backgroundTertiary = NSColor(hex: "#222230")!
-        static let backgroundElevated = NSColor(hex: "#2A2A3A")!
+        // System semantic colors - these adapt automatically
+        static var backgroundPrimary: NSColor { .windowBackgroundColor }
+        static var backgroundSecondary: NSColor { .controlBackgroundColor }
+        static var backgroundTertiary: NSColor { .underPageBackgroundColor }
 
-        // Glass effect backgrounds
-        static let glassLight = NSColor(white: 1.0, alpha: 0.05)
-        static let glassMedium = NSColor(white: 1.0, alpha: 0.08)
-        static let glassHeavy = NSColor(white: 1.0, alpha: 0.12)
+        // For custom glass-like overlays (use sparingly)
+        static var glassRegular: NSColor { .quaternaryLabelColor }
+        static var glassClear: NSColor { .separatorColor }
+        static var glassThick: NSColor { .tertiaryLabelColor }
 
-        // Accent colors - electric neon
-        static let accentCyan = NSColor(hex: "#00E5FF")!
-        static let accentViolet = NSColor(hex: "#7B2FFF")!
-        static let accentMagenta = NSColor(hex: "#FF00FF")!
-        static let accentPink = NSColor(hex: "#FF2D95")!
-        static let accentOrange = NSColor(hex: "#FF6B35")!
+        // System accent - respects user preference
+        static var accent: NSColor { .controlAccentColor }
 
-        // Semantic colors
-        static let success = NSColor(hex: "#00FF88")!
-        static let warning = NSColor(hex: "#FFB800")!
-        static let error = NSColor(hex: "#FF3366")!
-        static let info = NSColor(hex: "#00BFFF")!
+        // Semantic colors - use system variants
+        static var success: NSColor { .systemGreen }
+        static var warning: NSColor { .systemOrange }
+        static var error: NSColor { .systemRed }
+        static var info: NSColor { .systemBlue }
 
-        // Text colors
-        static let textPrimary = NSColor(white: 0.95, alpha: 1.0)
-        static let textSecondary = NSColor(white: 0.65, alpha: 1.0)
-        static let textMuted = NSColor(white: 0.45, alpha: 1.0)
-        static let textAccent = accentCyan
+        // Text colors - system semantic
+        static var textPrimary: NSColor { .labelColor }
+        static var textSecondary: NSColor { .secondaryLabelColor }
+        static var textMuted: NSColor { .tertiaryLabelColor }
+        static var textAccent: NSColor { .controlAccentColor }
 
         // Border colors
-        static let borderSubtle = NSColor(white: 1.0, alpha: 0.08)
-        static let borderMedium = NSColor(white: 1.0, alpha: 0.15)
-        static let borderAccent = accentCyan.withAlphaComponent(0.4)
+        static var borderSubtle: NSColor { .separatorColor }
+        static var borderMedium: NSColor { .tertiaryLabelColor }
+        static var borderAccent: NSColor { .controlAccentColor }
 
-        // Gradient colors for radial menu
+        // Radial menu colors - softer system palette
         static let radialSlotColors: [NSColor] = [
-            NSColor(hex: "#00E5FF")!,  // Cyan
-            NSColor(hex: "#00BFFF")!,  // Sky
-            NSColor(hex: "#7B2FFF")!,  // Violet
-            NSColor(hex: "#9D4EDD")!,  // Purple
-            NSColor(hex: "#FF2D95")!,  // Pink
-            NSColor(hex: "#FF6B35")!,  // Orange
-            NSColor(hex: "#00FF88")!,  // Green
-            NSColor(hex: "#FFB800")!   // Gold
+            .systemBlue,
+            .systemCyan,
+            .systemTeal,
+            .systemMint,
+            .systemGreen,
+            .systemYellow,
+            .systemOrange,
+            .systemPink
         ]
+
+        // Legacy compatibility aliases
+        static var backgroundDeep: NSColor { backgroundPrimary }
+        static var backgroundElevated: NSColor { backgroundTertiary }
+        static var accentCyan: NSColor { .systemCyan }
+        static var accentViolet: NSColor { .systemPurple }
+        static var accentMagenta: NSColor { .systemPink }
+        static var accentPink: NSColor { .systemPink }
+        static var accentOrange: NSColor { .systemOrange }
+        static var glassLight: NSColor { glassClear }
+        static var glassMedium: NSColor { glassRegular }
+        static var glassHeavy: NSColor { glassThick }
     }
 
     // MARK: - Typography
+    // Use system fonts that adapt to user preferences
     enum Typography {
-        // Display - for window titles and hero text
-        static func display(size: CGFloat = 24) -> NSFont {
-            NSFont.systemFont(ofSize: size, weight: .bold)
+        static func display(size: CGFloat = 28) -> NSFont {
+            .systemFont(ofSize: size, weight: .bold)
         }
 
-        // Headline - for section headers
-        static func headline(size: CGFloat = 18) -> NSFont {
-            NSFont.systemFont(ofSize: size, weight: .semibold)
+        static func headline(size: CGFloat = 17) -> NSFont {
+            .systemFont(ofSize: size, weight: .semibold)
         }
 
-        // Title - for card titles
         static func title(size: CGFloat = 15) -> NSFont {
-            NSFont.systemFont(ofSize: size, weight: .medium)
+            .systemFont(ofSize: size, weight: .medium)
         }
 
-        // Body - for regular content
         static func body(size: CGFloat = 13) -> NSFont {
-            NSFont.systemFont(ofSize: size, weight: .regular)
+            .systemFont(ofSize: size, weight: .regular)
         }
 
-        // Caption - for labels and helper text
         static func caption(size: CGFloat = 11) -> NSFont {
-            NSFont.systemFont(ofSize: size, weight: .regular)
+            .systemFont(ofSize: size, weight: .regular)
         }
 
-        // Mono - for technical content like keys, commands
         static func mono(size: CGFloat = 13) -> NSFont {
-            NSFont.monospacedSystemFont(ofSize: size, weight: .medium)
+            .monospacedSystemFont(ofSize: size, weight: .medium)
         }
 
-        // Mono bold - for emphasized technical content
         static func monoBold(size: CGFloat = 13) -> NSFont {
-            NSFont.monospacedSystemFont(ofSize: size, weight: .bold)
+            .monospacedSystemFont(ofSize: size, weight: .semibold)
         }
 
-        // Icon font - for emoji/icons
+        static func rounded(size: CGFloat = 13, weight: NSFont.Weight = .medium) -> NSFont {
+            let font = NSFont.systemFont(ofSize: size, weight: weight)
+            if let descriptor = font.fontDescriptor.withDesign(.rounded) {
+                return NSFont(descriptor: descriptor, size: size) ?? font
+            }
+            return font
+        }
+
         static func icon(size: CGFloat = 20) -> NSFont {
-            NSFont.systemFont(ofSize: size, weight: .regular)
+            .systemFont(ofSize: size, weight: .regular)
         }
     }
 
@@ -112,172 +122,127 @@ enum MashDeckDesign {
     }
 
     // MARK: - Corner Radius
+    // Liquid Glass uses larger, continuous corner radii
     enum Radius {
-        static let sm: CGFloat = 6
-        static let md: CGFloat = 10
-        static let lg: CGFloat = 16
-        static let xl: CGFloat = 24
-        static let full: CGFloat = 9999
+        static let sm: CGFloat = 8
+        static let md: CGFloat = 12
+        static let lg: CGFloat = 20
+        static let xl: CGFloat = 28
+        static let capsule: CGFloat = 9999
     }
 
     // MARK: - Shadows
+    // Subtle, diffuse shadows for depth
     enum Shadows {
-        static func glow(color: NSColor, radius: CGFloat = 12) -> NSShadow {
+        static func subtle() -> NSShadow {
             let shadow = NSShadow()
-            shadow.shadowColor = color.withAlphaComponent(0.5)
-            shadow.shadowBlurRadius = radius
-            shadow.shadowOffset = .zero
-            return shadow
-        }
-
-        static var subtle: NSShadow {
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
+            shadow.shadowColor = NSColor.shadowColor.withAlphaComponent(0.15)
             shadow.shadowBlurRadius = 8
             shadow.shadowOffset = NSSize(width: 0, height: -2)
             return shadow
         }
 
-        static var elevated: NSShadow {
+        static func elevated() -> NSShadow {
             let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
-            shadow.shadowBlurRadius = 20
+            shadow.shadowColor = NSColor.shadowColor.withAlphaComponent(0.25)
+            shadow.shadowBlurRadius = 16
             shadow.shadowOffset = NSSize(width: 0, height: -4)
             return shadow
         }
+
+        // Legacy compatibility
+        static func glow(color: NSColor, radius: CGFloat = 12) -> NSShadow {
+            subtle()
+        }
     }
 
-    // MARK: - Animation Durations
+    // MARK: - Animation
     enum Animation {
         static let fast: TimeInterval = 0.15
         static let normal: TimeInterval = 0.25
         static let slow: TimeInterval = 0.4
-        static let verySlow: TimeInterval = 0.6
+        static let spring: TimeInterval = 0.5
     }
 }
 
-// MARK: - Styled Components
+// MARK: - Glass Panel
+// Uses NSVisualEffectView for translucent blur effect
 
-/// A glass-effect panel view with optional glow
-final class GlassPanel: NSView {
+final class GlassPanel: NSVisualEffectView {
     var cornerRadius: CGFloat = MashDeckDesign.Radius.lg {
-        didSet { needsDisplay = true }
-    }
-
-    var glowColor: NSColor? {
-        didSet { needsDisplay = true }
-    }
-
-    var borderColor: NSColor = MashDeckDesign.Colors.borderSubtle {
-        didSet { needsDisplay = true }
-    }
-
-    var backgroundColor: NSColor = MashDeckDesign.Colors.backgroundSecondary {
-        didSet { needsDisplay = true }
+        didSet {
+            layer?.cornerRadius = cornerRadius
+            layer?.cornerCurve = .continuous
+        }
     }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
+        setup()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+        setup()
+    }
+
+    private func setup() {
         wantsLayer = true
+        // Lighter material for more see-through glass
+        material = .popover
+        blendingMode = .behindWindow
+        state = .active
+        layer?.cornerRadius = cornerRadius
+        layer?.cornerCurve = .continuous
+        // Subtle specular border
+        layer?.borderWidth = 0.5
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.2).cgColor
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let bounds = self.bounds.insetBy(dx: 2, dy: 2)
-        let path = NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius)
-
-        // Glow effect
-        if let glow = glowColor {
-            NSGraphicsContext.saveGraphicsState()
-            let shadow = MashDeckDesign.Shadows.glow(color: glow, radius: 16)
-            shadow.set()
-            glow.withAlphaComponent(0.3).setFill()
-            path.fill()
-            NSGraphicsContext.restoreGraphicsState()
-        }
-
-        // Background fill
-        backgroundColor.setFill()
-        path.fill()
-
-        // Glass overlay gradient
-        let gradient = NSGradient(colors: [
-            NSColor.white.withAlphaComponent(0.08),
-            NSColor.white.withAlphaComponent(0.02)
-        ])
-        gradient?.draw(in: path, angle: 90)
-
-        // Border
-        borderColor.setStroke()
-        path.lineWidth = 1
-        path.stroke()
+    // Legacy compatibility
+    var glowColor: NSColor? {
+        get { nil }
+        set { }
     }
+
+    var borderColor: NSColor = .separatorColor
+    var backgroundColor: NSColor = .clear
 }
 
-/// A styled text field with neon accent
+// MARK: - Styled Text Field
+
 final class StyledTextField: NSTextField {
-    var accentColor: NSColor = MashDeckDesign.Colors.accentCyan {
-        didSet { updateAppearance() }
-    }
+    var accentColor: NSColor = .controlAccentColor
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        setupStyle()
+        setup()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
-        setupStyle()
+        setup()
     }
 
-    private func setupStyle() {
+    private func setup() {
         wantsLayer = true
         layer?.cornerRadius = MashDeckDesign.Radius.sm
-        layer?.borderWidth = 1
-        layer?.borderColor = MashDeckDesign.Colors.borderMedium.cgColor
-        layer?.backgroundColor = MashDeckDesign.Colors.backgroundTertiary.cgColor
+        layer?.cornerCurve = .continuous
 
         font = MashDeckDesign.Typography.mono()
-        textColor = MashDeckDesign.Colors.textPrimary
-        backgroundColor = .clear
-        isBordered = false
-        focusRingType = .none
+        textColor = .labelColor
+        backgroundColor = .textBackgroundColor
+        isBordered = true
+        bezelStyle = .roundedBezel
+        focusRingType = .default
 
         cell?.lineBreakMode = .byTruncatingTail
     }
-
-    private func updateAppearance() {
-        layer?.borderColor = accentColor.withAlphaComponent(0.4).cgColor
-    }
-
-    override func becomeFirstResponder() -> Bool {
-        let result = super.becomeFirstResponder()
-        if result {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = MashDeckDesign.Animation.fast
-                layer?.borderColor = accentColor.cgColor
-                layer?.borderWidth = 2
-            }
-        }
-        return result
-    }
-
-    override func resignFirstResponder() -> Bool {
-        let result = super.resignFirstResponder()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = MashDeckDesign.Animation.fast
-            layer?.borderColor = MashDeckDesign.Colors.borderMedium.cgColor
-            layer?.borderWidth = 1
-        }
-        return result
-    }
 }
 
-/// A styled button with gradient and glow
+// MARK: - Glass Button
+// Styled buttons with glass-like appearance
+
 final class GlowButton: NSButton {
     enum Style {
         case primary
@@ -287,178 +252,148 @@ final class GlowButton: NSButton {
     }
 
     var buttonStyle: Style = .primary {
-        didSet { needsDisplay = true }
+        didSet { updateAppearance() }
     }
 
-    private var isHovered = false
     private var trackingArea: NSTrackingArea?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        setupButton()
+        setup()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
-        setupButton()
+        setup()
     }
 
-    private func setupButton() {
+    private func setup() {
         wantsLayer = true
-        layer?.cornerRadius = MashDeckDesign.Radius.sm
-        isBordered = false
-        bezelStyle = .regularSquare
+        layer?.cornerRadius = MashDeckDesign.Radius.md
+        layer?.cornerCurve = .continuous
+        bezelStyle = .rounded
+        isBordered = true
         font = MashDeckDesign.Typography.title(size: 13)
+        updateAppearance()
+    }
 
-        updateTrackingArea()
+    private func updateAppearance() {
+        switch buttonStyle {
+        case .primary:
+            bezelColor = .controlAccentColor
+            contentTintColor = .white
+        case .secondary:
+            bezelColor = nil
+            contentTintColor = .labelColor
+            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
+            layer?.borderWidth = 0.5
+            layer?.borderColor = NSColor.white.withAlphaComponent(0.15).cgColor
+        case .ghost:
+            isBordered = false
+            contentTintColor = .secondaryLabelColor
+            layer?.backgroundColor = .clear
+        case .danger:
+            bezelColor = .systemRed
+            contentTintColor = .white
+        }
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        updateTrackingArea()
-    }
-
-    private func updateTrackingArea() {
         if let existing = trackingArea {
             removeTrackingArea(existing)
         }
-        let area = NSTrackingArea(
+        trackingArea = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways],
+            options: [.mouseEnteredAndExited, .activeInActiveApp],
             owner: self,
             userInfo: nil
         )
-        addTrackingArea(area)
-        trackingArea = area
+        if let area = trackingArea {
+            addTrackingArea(area)
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        needsDisplay = true
+        super.mouseEntered(with: event)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            if buttonStyle == .secondary || buttonStyle == .ghost {
+                animator().layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
+            }
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
-        isHovered = false
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let bounds = self.bounds
-        let path = NSBezierPath(roundedRect: bounds, xRadius: MashDeckDesign.Radius.sm, yRadius: MashDeckDesign.Radius.sm)
-
-        let colors: (bg: NSColor, border: NSColor, text: NSColor, glow: NSColor?)
-        switch buttonStyle {
-        case .primary:
-            colors = (
-                MashDeckDesign.Colors.accentCyan.withAlphaComponent(isHovered ? 0.25 : 0.15),
-                MashDeckDesign.Colors.accentCyan.withAlphaComponent(isHovered ? 0.8 : 0.5),
-                MashDeckDesign.Colors.accentCyan,
-                isHovered ? MashDeckDesign.Colors.accentCyan : nil
-            )
-        case .secondary:
-            colors = (
-                MashDeckDesign.Colors.backgroundTertiary,
-                MashDeckDesign.Colors.borderMedium,
-                MashDeckDesign.Colors.textPrimary,
-                nil
-            )
-        case .ghost:
-            colors = (
-                isHovered ? MashDeckDesign.Colors.glassLight : .clear,
-                .clear,
-                MashDeckDesign.Colors.textSecondary,
-                nil
-            )
-        case .danger:
-            colors = (
-                MashDeckDesign.Colors.error.withAlphaComponent(isHovered ? 0.25 : 0.15),
-                MashDeckDesign.Colors.error.withAlphaComponent(isHovered ? 0.8 : 0.5),
-                MashDeckDesign.Colors.error,
-                isHovered ? MashDeckDesign.Colors.error : nil
-            )
+        super.mouseExited(with: event)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            updateAppearance()
         }
-
-        // Glow effect
-        if let glow = colors.glow {
-            NSGraphicsContext.saveGraphicsState()
-            let shadow = MashDeckDesign.Shadows.glow(color: glow, radius: 8)
-            shadow.set()
-            glow.withAlphaComponent(0.3).setFill()
-            path.fill()
-            NSGraphicsContext.restoreGraphicsState()
-        }
-
-        // Background
-        colors.bg.setFill()
-        path.fill()
-
-        // Border
-        if colors.border != .clear {
-            colors.border.setStroke()
-            path.lineWidth = 1
-            path.stroke()
-        }
-
-        // Text
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font ?? MashDeckDesign.Typography.title(size: 13),
-            .foregroundColor: isEnabled ? colors.text : colors.text.withAlphaComponent(0.4),
-            .paragraphStyle: paragraph
-        ]
-        let textRect = bounds.insetBy(dx: 8, dy: 4)
-        title.draw(in: textRect, withAttributes: attributes)
     }
 }
 
-/// A styled section header with accent line
+// MARK: - Section Header
+
 final class SectionHeader: NSView {
     var title: String = "" {
-        didSet { needsDisplay = true }
+        didSet { titleLabel.stringValue = title }
     }
 
-    var accentColor: NSColor = MashDeckDesign.Colors.accentCyan {
-        didSet { needsDisplay = true }
+    var accentColor: NSColor = .controlAccentColor {
+        didSet { accentView.layer?.backgroundColor = accentColor.cgColor }
     }
+
+    private let accentView = NSView()
+    private let titleLabel = NSTextField(labelWithString: "")
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        setup()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+        setup()
     }
 
     convenience init(title: String) {
         self.init(frame: .zero)
         self.title = title
+        titleLabel.stringValue = title
+    }
+
+    private func setup() {
+        accentView.wantsLayer = true
+        accentView.layer?.backgroundColor = accentColor.cgColor
+        accentView.layer?.cornerRadius = 2
+        accentView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = MashDeckDesign.Typography.headline(size: 15)
+        titleLabel.textColor = .labelColor
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(accentView)
+        addSubview(titleLabel)
+
+        NSLayoutConstraint.activate([
+            accentView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            accentView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            accentView.widthAnchor.constraint(equalToConstant: 4),
+            accentView.heightAnchor.constraint(equalToConstant: 16),
+
+            titleLabel.leadingAnchor.constraint(equalTo: accentView.trailingAnchor, constant: 8),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
     }
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: NSView.noIntrinsicMetric, height: 32)
     }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let bounds = self.bounds
-
-        // Accent line
-        let lineRect = NSRect(x: 0, y: bounds.midY - 1, width: 4, height: 18)
-        let linePath = NSBezierPath(roundedRect: lineRect, xRadius: 2, yRadius: 2)
-        accentColor.setFill()
-        linePath.fill()
-
-        // Title
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: MashDeckDesign.Typography.headline(size: 16),
-            .foregroundColor: MashDeckDesign.Colors.textPrimary
-        ]
-        let textRect = NSRect(x: 12, y: bounds.midY - 10, width: bounds.width - 16, height: 24)
-        title.draw(in: textRect, withAttributes: attributes)
-    }
 }
 
-/// A control row container with label
+// MARK: - Control Row
+
 final class ControlRow: NSView {
     private let labelView: NSTextField
     private let contentStack: NSStackView
@@ -472,14 +407,14 @@ final class ControlRow: NSView {
         labelView = NSTextField(labelWithString: "")
         contentStack = NSStackView()
         super.init(frame: frameRect)
-        setupView()
+        setup()
     }
 
     required init?(coder: NSCoder) {
         labelView = NSTextField(labelWithString: "")
         contentStack = NSStackView()
         super.init(coder: coder)
-        setupView()
+        setup()
     }
 
     convenience init(label: String) {
@@ -487,9 +422,9 @@ final class ControlRow: NSView {
         self.label = label
     }
 
-    private func setupView() {
-        labelView.font = MashDeckDesign.Typography.title(size: 14)
-        labelView.textColor = MashDeckDesign.Colors.textPrimary
+    private func setup() {
+        labelView.font = MashDeckDesign.Typography.body()
+        labelView.textColor = .secondaryLabelColor
         labelView.translatesAutoresizingMaskIntoConstraints = false
         labelView.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         labelView.widthAnchor.constraint(equalToConstant: 140).isActive = true
@@ -524,74 +459,67 @@ final class ControlRow: NSView {
     }
 }
 
-/// A card container with styled background
-final class CardView: NSView {
-    var cornerRadius: CGFloat = MashDeckDesign.Radius.md {
-        didSet { needsDisplay = true }
+// MARK: - Card View
+// Uses NSVisualEffectView for translucent glass material
+
+final class CardView: NSVisualEffectView {
+    var cornerRadius: CGFloat = MashDeckDesign.Radius.lg {
+        didSet {
+            layer?.cornerRadius = cornerRadius
+            layer?.cornerCurve = .continuous
+        }
     }
 
     var isSelected: Bool = false {
-        didSet { needsDisplay = true }
+        didSet { updateSelection() }
     }
 
-    var accentColor: NSColor = MashDeckDesign.Colors.accentCyan {
-        didSet { needsDisplay = true }
-    }
+    var accentColor: NSColor = .controlAccentColor
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
+        setup()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
-        wantsLayer = true
+        setup()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let bounds = self.bounds
-        let path = NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius)
+    private func setup() {
+        wantsLayer = true
+        // Use a lighter material for more translucency
+        material = .hudWindow
+        blendingMode = .withinWindow
+        state = .active
+        layer?.cornerRadius = cornerRadius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 0.5
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.15).cgColor
+    }
 
-        // Background
-        MashDeckDesign.Colors.backgroundSecondary.setFill()
-        path.fill()
-
-        // Glass overlay
-        let gradient = NSGradient(colors: [
-            NSColor.white.withAlphaComponent(0.04),
-            NSColor.white.withAlphaComponent(0.01)
-        ])
-        gradient?.draw(in: path, angle: 90)
-
-        // Border
-        let borderColor = isSelected ? accentColor : MashDeckDesign.Colors.borderSubtle
-        borderColor.setStroke()
-        path.lineWidth = isSelected ? 2 : 1
-        path.stroke()
-
-        // Selected glow
-        if isSelected {
-            NSGraphicsContext.saveGraphicsState()
-            let glowPath = NSBezierPath(roundedRect: bounds.insetBy(dx: -4, dy: -4), xRadius: cornerRadius + 4, yRadius: cornerRadius + 4)
-            accentColor.withAlphaComponent(0.2).setFill()
-            glowPath.fill()
-            NSGraphicsContext.restoreGraphicsState()
+    private func updateSelection() {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = MashDeckDesign.Animation.fast
+            layer?.borderColor = isSelected ? accentColor.withAlphaComponent(0.6).cgColor : NSColor.white.withAlphaComponent(0.15).cgColor
+            layer?.borderWidth = isSelected ? 1.5 : 0.5
         }
     }
 }
 
-/// A status indicator dot with pulse animation
+// MARK: - Status Indicator
+
 final class StatusIndicator: NSView {
     enum Status {
         case success, warning, error, info, inactive
 
         var color: NSColor {
             switch self {
-            case .success: return MashDeckDesign.Colors.success
-            case .warning: return MashDeckDesign.Colors.warning
-            case .error: return MashDeckDesign.Colors.error
-            case .info: return MashDeckDesign.Colors.info
-            case .inactive: return MashDeckDesign.Colors.textMuted
+            case .success: return .systemGreen
+            case .warning: return .systemOrange
+            case .error: return .systemRed
+            case .info: return .systemBlue
+            case .inactive: return .tertiaryLabelColor
             }
         }
     }
@@ -620,23 +548,22 @@ final class StatusIndicator: NSView {
     }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: 12, height: 12)
+        NSSize(width: 10, height: 10)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let bounds = self.bounds
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        let radius: CGFloat = 4
+        let radius: CGFloat = min(bounds.width, bounds.height) / 2 - 1
 
-        // Outer glow
-        let glowPath = NSBezierPath(ovalIn: CGRect(x: center.x - radius - 2, y: center.y - radius - 2, width: (radius + 2) * 2, height: (radius + 2) * 2))
-        status.color.withAlphaComponent(0.3).setFill()
-        glowPath.fill()
-
-        // Core dot
-        let corePath = NSBezierPath(ovalIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        let path = NSBezierPath(ovalIn: CGRect(
+            x: center.x - radius,
+            y: center.y - radius,
+            width: radius * 2,
+            height: radius * 2
+        ))
         status.color.setFill()
-        corePath.fill()
+        path.fill()
     }
 
     private func updatePulse() {
@@ -644,10 +571,10 @@ final class StatusIndicator: NSView {
         guard isPulsing && status != .inactive else { return }
 
         let pulse = CAShapeLayer()
-        pulse.bounds = CGRect(x: 0, y: 0, width: 24, height: 24)
+        pulse.bounds = CGRect(x: 0, y: 0, width: 20, height: 20)
         pulse.position = CGPoint(x: bounds.midX, y: bounds.midY)
         pulse.path = CGPath(ellipseIn: pulse.bounds, transform: nil)
-        pulse.fillColor = status.color.withAlphaComponent(0.4).cgColor
+        pulse.fillColor = status.color.withAlphaComponent(0.3).cgColor
 
         let scaleAnim = CABasicAnimation(keyPath: "transform.scale")
         scaleAnim.fromValue = 0.5
@@ -671,12 +598,17 @@ final class StatusIndicator: NSView {
 // MARK: - Helper Extensions
 
 extension NSView {
-    func addGlassBackground(cornerRadius: CGFloat = MashDeckDesign.Radius.md) {
+    func addGlassBackground(cornerRadius: CGFloat = MashDeckDesign.Radius.lg) {
         wantsLayer = true
-        layer?.cornerRadius = cornerRadius
-        layer?.backgroundColor = MashDeckDesign.Colors.backgroundSecondary.cgColor
-        layer?.borderWidth = 1
-        layer?.borderColor = MashDeckDesign.Colors.borderSubtle.cgColor
+        let glass = NSVisualEffectView(frame: bounds)
+        glass.material = .hudWindow
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.wantsLayer = true
+        glass.layer?.cornerRadius = cornerRadius
+        glass.layer?.cornerCurve = .continuous
+        glass.autoresizingMask = [.width, .height]
+        addSubview(glass, positioned: .below, relativeTo: subviews.first)
     }
 }
 

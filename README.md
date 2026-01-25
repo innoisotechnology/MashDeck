@@ -57,6 +57,24 @@ GitHub Release for that tag. To build release artifacts locally:
 ./scripts/build-release.sh 0.2.0
 ```
 
+## Update via CLI
+
+MashDeck includes a CLI updater that pulls the latest GitHub release asset and
+installs the app bundle.
+
+```sh
+controller-mapper update
+```
+
+Options:
+
+```sh
+controller-mapper update --repo innoisotechnology/MashDeck
+controller-mapper update --pattern "MashDeck-*.zip"
+controller-mapper update --no-install
+controller-mapper update --no-quit
+```
+
 ## Yabai Space Switching (Optional)
 
 If system-level space switching does not work via keyboard shortcuts, you can use

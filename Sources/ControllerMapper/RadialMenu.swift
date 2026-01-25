@@ -216,6 +216,8 @@ final class RadialMenuController {
     private let window: RadialMenuPanel
     private let menuView: RadialMenuView
     private let deadzone: CGFloat = 0.35
+    private var previousApp: NSRunningApplication?
+    private var defaultsObserver: Any?
     private var selectedDirection: RadialDirection? {
         didSet {
             menuView.selectedDirection = selectedDirection
@@ -241,6 +243,13 @@ final class RadialMenuController {
         self.window = panel
 
         refreshSlots()
+        defaultsObserver = DistributedNotificationCenter.default().addObserver(
+            forName: ConfigCLI.notificationName,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshSlots()
+        }
     }
 
     var isVisible: Bool {
@@ -260,6 +269,7 @@ final class RadialMenuController {
             guard let self else { return }
             self.refreshSlots()
             self.selectedDirection = nil
+            self.previousApp = NSWorkspace.shared.frontmostApplication
             self.centerWindow()
             NSApp.activate(ignoringOtherApps: true)
             self.window.makeKeyAndOrderFront(nil)
@@ -300,6 +310,14 @@ final class RadialMenuController {
 
     func cancel() {
         hide()
+    }
+
+    func restorePreviousFocus() {
+        guard let previousApp else { return }
+        if previousApp.bundleIdentifier == Bundle.main.bundleIdentifier {
+            return
+        }
+        _ = previousApp.activate(options: [.activateIgnoringOtherApps])
     }
 
     private func refreshSlots() {

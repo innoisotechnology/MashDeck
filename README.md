@@ -14,6 +14,8 @@ Menu bar macOS tool that maps a controller to keyboard shortcuts and system acti
 - Select -> Window cycle (CGS or Ctrl + F4)
 - Dpad Up -> Arrow Up (on release)
 - Dpad Down -> Arrow Down (on release)
+- Dpad Left -> Arrow Left (on release)
+- Dpad Right -> Arrow Right (on release)
 - Right Stick Y -> Scroll (variable speed)
 
 Mappings are configurable from the menu bar: "Configure Mappings..."

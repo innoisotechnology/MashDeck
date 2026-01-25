@@ -37,6 +37,10 @@ final class MappingStore {
         onChange?()
     }
 
+    func notifyExternalChange() {
+        onChange?()
+    }
+
     func mappingSummary() -> [MappingDescriptor] {
         ControlInput.allCases.map { input in
             MappingDescriptor(label: input.label, detail: action(for: input).label)
@@ -84,6 +88,8 @@ final class MappingStore {
             .select: .windowCycle,
             .dpadUp: .combo(KeyCombo(key: "Arrow Up", modifiers: [])),
             .dpadDown: .combo(KeyCombo(key: "Arrow Down", modifiers: [])),
+            .dpadLeft: .combo(KeyCombo(key: "Arrow Left", modifiers: [])),
+            .dpadRight: .combo(KeyCombo(key: "Arrow Right", modifiers: [])),
             .rightStickY: .scrollY
         ]
     }

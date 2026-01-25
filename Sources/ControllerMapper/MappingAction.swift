@@ -7,6 +7,8 @@ enum MappingAction: Equatable {
     case windowCycle
     case toggleEnabled
     case radialMenu
+    case hotCommandsMenu
+    case notificationBrowser
     case command(String)
     case scrollY
     case none
@@ -25,6 +27,10 @@ enum MappingAction: Equatable {
             return "Toggle Enable/Disable"
         case .radialMenu:
             return "Radial Menu"
+        case .hotCommandsMenu:
+            return "Hot Commands"
+        case .notificationBrowser:
+            return "Notification Browser"
         case .command(let command):
             let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
@@ -53,6 +59,10 @@ enum MappingAction: Equatable {
             return "toggleEnabled"
         case .radialMenu:
             return "radialMenu"
+        case .hotCommandsMenu:
+            return "hotCommandsMenu"
+        case .notificationBrowser:
+            return "notificationBrowser"
         case .command(let command):
             return "command:\(Self.encodeCommand(command))"
         case .scrollY:
@@ -97,6 +107,10 @@ enum MappingAction: Equatable {
             return .toggleEnabled
         case "radialMenu":
             return .radialMenu
+        case "hotCommandsMenu":
+            return .hotCommandsMenu
+        case "notificationBrowser":
+            return .notificationBrowser
         default:
             break
         }

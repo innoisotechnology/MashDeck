@@ -377,6 +377,8 @@ private enum MappingKind: String {
     case windowCycle
     case toggleEnabled
     case radialMenu
+    case hotCommandsMenu
+    case notificationBrowser
     case command
     case scrollY
     case none
@@ -395,6 +397,10 @@ private enum MappingKind: String {
             return "Toggle Enable"
         case .radialMenu:
             return "Radial Menu"
+        case .hotCommandsMenu:
+            return "Hot Commands"
+        case .notificationBrowser:
+            return "Notification Browser"
         case .command:
             return "Shell Command"
         case .scrollY:
@@ -412,6 +418,8 @@ private enum MappingKind: String {
         case .windowCycle: return ""
         case .toggleEnabled: return ""
         case .radialMenu: return ""
+        case .hotCommandsMenu: return ""
+        case .notificationBrowser: return ""
         case .command: return ""
         case .scrollY: return ""
         case .none: return ""
@@ -422,6 +430,7 @@ private enum MappingKind: String {
 final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     private let store: MappingStore
     private let radialStore: RadialMenuStore
+    private let hotStore: HotCommandStore
     private var rowControls: [ControlInput: RowControls] = [:]
     private var actionPopupMap: [NSPopUpButton: ControlInput] = [:]
     private var keyFieldMap: [NSTextField: ControlInput] = [:]
@@ -433,9 +442,11 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     private var radialPendingIcons: [RadialDirection: String] = [:]
     private var radialPendingColors: [RadialDirection: NSColor] = [:]
     private var radialPendingImagePaths: [RadialDirection: String] = [:]
+    private var hotPendingItems: [HotCommandItem] = []
     private var saveButton: GlowButton?
     private weak var tabViewController: NSTabViewController?
     private weak var radialStack: NSStackView?
+    private weak var hotStack: NSStackView?
     private var radialEditorControls: RowControls?
     private var radialLabelField: NSTextField?
     private var radialIconField: NSTextField?
@@ -443,6 +454,14 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     private var radialImageView: NSImageView?
     private var radialPreview: RadialConfigPreview?
     private var selectedRadialDirection: RadialDirection = .north
+    private weak var hotListStack: NSStackView?
+    private var hotRowControls: [HotRowControls] = []
+    private var hotActionPopupMap: [NSPopUpButton: Int] = [:]
+    private var hotKeyFieldMap: [NSTextField: Int] = [:]
+    private var hotCommandFieldMap: [NSTextField: Int] = [:]
+    private var hotLabelFieldMap: [NSTextField: Int] = [:]
+    private var hotModifierButtonMap: [NSButton: (index: Int, modifier: KeyModifier)] = [:]
+    private var hotRemoveButtonMap: [NSButton: Int] = [:]
 
     private struct RowControls {
         let actionPopup: NSPopUpButton
@@ -453,9 +472,22 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         let commandStack: NSStackView
     }
 
+    private struct HotRowControls {
+        let container: CardView
+        let labelField: NSTextField
+        let actionPopup: NSPopUpButton
+        let keyField: NSTextField
+        let modifierButtons: [KeyModifier: NSButton]
+        let comboStack: NSStackView
+        let commandField: NSTextField
+        let commandStack: NSStackView
+        let removeButton: NSButton
+    }
+
     init(store: MappingStore) {
         self.store = store
         self.radialStore = RadialMenuStore()
+        self.hotStore = HotCommandStore()
         super.init(nibName: nil, bundle: nil)
         self.pendingActions = ControlInput.allCases.reduce(into: [:]) { result, input in
             result[input] = store.action(for: input)
@@ -475,6 +507,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         self.radialPendingImagePaths = RadialDirection.allCases.reduce(into: [:]) { result, direction in
             result[direction] = radialStore.imagePath(for: direction) ?? ""
         }
+        self.hotPendingItems = hotStore.items()
     }
 
     @available(*, unavailable)
@@ -510,6 +543,12 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         self.radialStack = radialStack
         let radialViewController = MappingsTabViewController(title: "Radial Menu", stack: radialStack)
         tabViewController.addChild(radialViewController)
+
+        // Hot commands tab
+        let hotStack = buildHotCommandsTab()
+        self.hotStack = hotStack
+        let hotViewController = MappingsTabViewController(title: "Hot Commands", stack: hotStack)
+        tabViewController.addChild(hotViewController)
 
         // Footer
         let footerView = buildFooter()
@@ -636,6 +675,59 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         return stack
     }
 
+    private func buildHotCommandsTab() -> NSStackView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.spacing = MashDeckDesign.Spacing.lg
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let titleLabel = NSTextField(labelWithString: "Hot Commands")
+        titleLabel.font = MashDeckDesign.Typography.title(size: 14)
+        titleLabel.textColor = MashDeckDesign.Colors.textPrimary
+
+        let addButton = GlowButton(frame: .zero)
+        addButton.title = "Add Command"
+        addButton.buttonStyle = .secondary
+        addButton.target = self
+        addButton.action = #selector(addHotCommand)
+        addButton.translatesAutoresizingMaskIntoConstraints = false
+        addButton.widthAnchor.constraint(equalToConstant: 140).isActive = true
+        addButton.heightAnchor.constraint(equalToConstant: 32).isActive = true
+
+        let headerStack = NSStackView(views: [titleLabel, addButton])
+        headerStack.orientation = .horizontal
+        headerStack.distribution = .equalSpacing
+        headerStack.alignment = .centerY
+
+        let listStack = NSStackView()
+        listStack.orientation = .vertical
+        listStack.spacing = MashDeckDesign.Spacing.md
+        listStack.alignment = .leading
+        listStack.translatesAutoresizingMaskIntoConstraints = false
+        self.hotListStack = listStack
+
+        let scrollView = NSScrollView()
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = false
+        scrollView.documentView = listStack
+
+        NSLayoutConstraint.activate([
+            listStack.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
+            listStack.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
+            listStack.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            listStack.bottomAnchor.constraint(equalTo: scrollView.contentView.bottomAnchor),
+            listStack.widthAnchor.constraint(equalTo: scrollView.widthAnchor)
+        ])
+
+        stack.addArrangedSubview(headerStack)
+        stack.addArrangedSubview(scrollView)
+
+        rebuildHotCommandsList()
+
+        return stack
+    }
+
     private func buildFooter() -> NSView {
         // Glass footer with subtle top border
         let footer = NSVisualEffectView()
@@ -720,6 +812,183 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         ])
 
         return footer
+    }
+
+    @objc private func addHotCommand() {
+        hotPendingItems.append(HotCommandItem(label: "", action: .command("")))
+        rebuildHotCommandsList()
+        updateSaveState()
+    }
+
+    @objc private func removeHotCommand(_ sender: NSButton) {
+        guard let index = hotRemoveButtonMap[sender], hotPendingItems.indices.contains(index) else { return }
+        hotPendingItems.remove(at: index)
+        rebuildHotCommandsList()
+        updateSaveState()
+    }
+
+    private func rebuildHotCommandsList() {
+        guard let hotListStack else { return }
+        hotListStack.arrangedSubviews.forEach { view in
+            hotListStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        hotRowControls.removeAll()
+        hotActionPopupMap.removeAll()
+        hotKeyFieldMap.removeAll()
+        hotCommandFieldMap.removeAll()
+        hotLabelFieldMap.removeAll()
+        hotModifierButtonMap.removeAll()
+        hotRemoveButtonMap.removeAll()
+
+        if hotPendingItems.isEmpty {
+            let emptyLabel = NSTextField(labelWithString: "No hot commands yet. Add one to get started.")
+            emptyLabel.font = MashDeckDesign.Typography.caption(size: 11)
+            emptyLabel.textColor = MashDeckDesign.Colors.textMuted
+            hotListStack.addArrangedSubview(emptyLabel)
+            return
+        }
+
+        for (index, item) in hotPendingItems.enumerated() {
+            let controls = makeHotCommandRow(for: item, index: index)
+            hotRowControls.append(controls)
+            hotListStack.addArrangedSubview(controls.container)
+        }
+    }
+
+    private func makeHotCommandRow(for item: HotCommandItem, index: Int) -> HotRowControls {
+        let card = CardView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+
+        let labelField = StyledTextField()
+        labelField.placeholderString = "Label (optional)"
+        labelField.translatesAutoresizingMaskIntoConstraints = false
+        labelField.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        labelField.delegate = self
+        labelField.stringValue = item.label
+        hotLabelFieldMap[labelField] = index
+
+        let actionPopup = NSPopUpButton()
+        actionPopup.translatesAutoresizingMaskIntoConstraints = false
+        actionPopup.font = MashDeckDesign.Typography.body(size: 13)
+        actionPopup.controlSize = .regular
+        allowedKindsForHot().forEach { kind in
+            let item = NSMenuItem(title: kind.title, action: nil, keyEquivalent: "")
+            item.representedObject = kind.rawValue
+            actionPopup.menu?.addItem(item)
+        }
+        actionPopup.target = self
+        actionPopup.action = #selector(hotActionPopupChanged(_:))
+        hotActionPopupMap[actionPopup] = index
+
+        let removeButton = GlowButton(frame: .zero)
+        removeButton.title = "Remove"
+        removeButton.buttonStyle = .ghost
+        removeButton.target = self
+        removeButton.action = #selector(removeHotCommand(_:))
+        removeButton.translatesAutoresizingMaskIntoConstraints = false
+        removeButton.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        removeButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        hotRemoveButtonMap[removeButton] = index
+
+        let topRow = NSStackView(views: [labelField, actionPopup, removeButton])
+        topRow.orientation = .horizontal
+        topRow.spacing = MashDeckDesign.Spacing.md
+        topRow.alignment = .centerY
+
+        let keyField = StyledTextField()
+        keyField.placeholderString = "Key"
+        keyField.translatesAutoresizingMaskIntoConstraints = false
+        keyField.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        keyField.delegate = self
+        hotKeyFieldMap[keyField] = index
+
+        var modifierButtons: [KeyModifier: NSButton] = [:]
+        let modifierStack = NSStackView()
+        modifierStack.orientation = .horizontal
+        modifierStack.spacing = MashDeckDesign.Spacing.sm
+        for modifier in KeyModifier.displayOrder {
+            let button = NSButton(checkboxWithTitle: modifier.displayName, target: self, action: #selector(hotModifierChanged(_:)))
+            button.font = MashDeckDesign.Typography.caption(size: 11)
+            button.contentTintColor = MashDeckDesign.Colors.textSecondary
+            modifierButtons[modifier] = button
+            modifierStack.addArrangedSubview(button)
+            hotModifierButtonMap[button] = (index: index, modifier: modifier)
+        }
+
+        let comboStack = NSStackView(views: [modifierStack, keyField])
+        comboStack.orientation = .horizontal
+        comboStack.spacing = MashDeckDesign.Spacing.md
+        comboStack.alignment = .centerY
+
+        let commandField = StyledTextField()
+        commandField.placeholderString = "Shell command"
+        commandField.translatesAutoresizingMaskIntoConstraints = false
+        commandField.widthAnchor.constraint(greaterThanOrEqualToConstant: 260).isActive = true
+        commandField.delegate = self
+        hotCommandFieldMap[commandField] = index
+
+        let commandStack = NSStackView(views: [commandField])
+        commandStack.orientation = .horizontal
+        commandStack.alignment = .centerY
+
+        let contentStack = NSStackView(views: [topRow, comboStack, commandStack])
+        contentStack.orientation = .vertical
+        contentStack.spacing = MashDeckDesign.Spacing.sm
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+
+        card.addSubview(contentStack)
+        NSLayoutConstraint.activate([
+            contentStack.topAnchor.constraint(equalTo: card.topAnchor, constant: MashDeckDesign.Spacing.sm),
+            contentStack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: MashDeckDesign.Spacing.md),
+            contentStack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -MashDeckDesign.Spacing.md),
+            contentStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -MashDeckDesign.Spacing.sm)
+        ])
+
+        let controls = HotRowControls(
+            container: card,
+            labelField: labelField,
+            actionPopup: actionPopup,
+            keyField: keyField,
+            modifierButtons: modifierButtons,
+            comboStack: comboStack,
+            commandField: commandField,
+            commandStack: commandStack,
+            removeButton: removeButton
+        )
+        applyHotAction(item.action, to: controls)
+        return controls
+    }
+
+    private func updateHotComboFromControls(index: Int) {
+        guard hotPendingItems.indices.contains(index) else { return }
+        let controls = hotRowControls[index]
+        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .combo else { return }
+        let normalizedKey = KeyCombo.normalizeKey(controls.keyField.stringValue)
+        guard KeyCombo.isValidKeyToken(normalizedKey) else {
+            controls.keyField.textColor = MashDeckDesign.Colors.error
+            return
+        }
+        controls.keyField.textColor = MashDeckDesign.Colors.textPrimary
+        let combo = comboFromControls(keyField: controls.keyField, modifierButtons: controls.modifierButtons, fallbackKey: nil)
+        hotPendingItems[index].action = .combo(combo)
+        updateSaveState()
+    }
+
+    private func updateHotCommandFromControls(index: Int) {
+        guard hotPendingItems.indices.contains(index) else { return }
+        let controls = hotRowControls[index]
+        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .command else { return }
+        let command = controls.commandField.stringValue
+        hotPendingItems[index].action = .command(command)
+        updateSaveState()
+    }
+
+    private func updateHotLabelFromControls(index: Int) {
+        guard hotPendingItems.indices.contains(index) else { return }
+        let controls = hotRowControls[index]
+        hotPendingItems[index].label = controls.labelField.stringValue
+        updateSaveState()
     }
 
     func selectTab(identifier: String) {
@@ -1003,10 +1272,14 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         if input == .rightStickY {
             return [.scrollY, .none]
         }
-        return [.combo, .command, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .none]
+        return [.combo, .command, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .hotCommandsMenu, .notificationBrowser, .none]
     }
 
     private func allowedKindsForRadial() -> [MappingKind] {
+        [.combo, .command, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .none]
+    }
+
+    private func allowedKindsForHot() -> [MappingKind] {
         [.combo, .command, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .none]
     }
 
@@ -1024,6 +1297,10 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return allowedKinds(for: input).contains(.toggleEnabled) ? .toggleEnabled : .none
         case .radialMenu:
             return allowedKinds(for: input).contains(.radialMenu) ? .radialMenu : .none
+        case .hotCommandsMenu:
+            return allowedKinds(for: input).contains(.hotCommandsMenu) ? .hotCommandsMenu : .none
+        case .notificationBrowser:
+            return allowedKinds(for: input).contains(.notificationBrowser) ? .notificationBrowser : .none
         case .command:
             return allowedKinds(for: input).contains(.command) ? .command : .none
         case .scrollY:
@@ -1045,7 +1322,28 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return .windowCycle
         case .toggleEnabled:
             return .toggleEnabled
-        case .radialMenu, .scrollY:
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY:
+            return .none
+        case .command:
+            return .command
+        case .none:
+            return .none
+        }
+    }
+
+    private func kindForHot(action: MappingAction) -> MappingKind {
+        switch action {
+        case .combo:
+            return .combo
+        case .spaceLeft:
+            return .spaceLeft
+        case .spaceRight:
+            return .spaceRight
+        case .windowCycle:
+            return .windowCycle
+        case .toggleEnabled:
+            return .toggleEnabled
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY:
             return .none
         case .command:
             return .command
@@ -1074,7 +1372,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             controls.commandField.stringValue = command
             setComboControlsEnabled(false, controls: controls)
             setCommandControlsEnabled(true, controls: controls)
-        case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu:
+        case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .hotCommandsMenu, .notificationBrowser:
             setComboControlsEnabled(false, controls: controls)
             setCommandControlsEnabled(false, controls: controls)
         case .scrollY:
@@ -1109,9 +1407,38 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled:
             setComboControlsEnabled(false, controls: controls)
             setCommandControlsEnabled(false, controls: controls)
-        case .radialMenu, .scrollY, .none:
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY, .none:
             setComboControlsEnabled(false, controls: controls)
             setCommandControlsEnabled(false, controls: controls)
+        }
+    }
+
+    private func applyHotAction(_ action: MappingAction, to controls: HotRowControls) {
+        let selectedKind = kindForHot(action: action)
+        if let item = controls.actionPopup.itemArray.first(where: { ($0.representedObject as? String) == selectedKind.rawValue }),
+           let index = controls.actionPopup.itemArray.firstIndex(of: item) {
+            controls.actionPopup.selectItem(at: index)
+        }
+
+        switch action {
+        case .combo(let combo):
+            controls.keyField.stringValue = combo.key
+            controls.keyField.textColor = MashDeckDesign.Colors.textPrimary
+            for (modifier, button) in controls.modifierButtons {
+                button.state = combo.modifiers.contains(modifier) ? .on : .off
+            }
+            setComboControlsEnabled(true, keyField: controls.keyField, modifierButtons: controls.modifierButtons, comboStack: controls.comboStack)
+            setCommandControlsEnabled(false, commandField: controls.commandField, commandStack: controls.commandStack)
+        case .command(let command):
+            controls.commandField.stringValue = command
+            setComboControlsEnabled(false, keyField: controls.keyField, modifierButtons: controls.modifierButtons, comboStack: controls.comboStack)
+            setCommandControlsEnabled(true, commandField: controls.commandField, commandStack: controls.commandStack)
+        case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled:
+            setComboControlsEnabled(false, keyField: controls.keyField, modifierButtons: controls.modifierButtons, comboStack: controls.comboStack)
+            setCommandControlsEnabled(false, commandField: controls.commandField, commandStack: controls.commandStack)
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY, .none:
+            setComboControlsEnabled(false, keyField: controls.keyField, modifierButtons: controls.modifierButtons, comboStack: controls.comboStack)
+            setCommandControlsEnabled(false, commandField: controls.commandField, commandStack: controls.commandStack)
         }
     }
 
@@ -1129,6 +1456,22 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         controls.commandField.isEnabled = enabled
         controls.commandField.alphaValue = enabled ? 1.0 : 0.4
         controls.commandStack.isHidden = !enabled
+    }
+
+    private func setComboControlsEnabled(_ enabled: Bool, keyField: NSTextField, modifierButtons: [KeyModifier: NSButton], comboStack: NSStackView) {
+        keyField.isEnabled = enabled
+        keyField.alphaValue = enabled ? 1.0 : 0.4
+        for button in modifierButtons.values {
+            button.isEnabled = enabled
+            button.alphaValue = enabled ? 1.0 : 0.4
+        }
+        comboStack.isHidden = !enabled
+    }
+
+    private func setCommandControlsEnabled(_ enabled: Bool, commandField: NSTextField, commandStack: NSStackView) {
+        commandField.isEnabled = enabled
+        commandField.alphaValue = enabled ? 1.0 : 0.4
+        commandStack.isHidden = !enabled
     }
 
     @objc private func actionPopupChanged(_ sender: NSPopUpButton) {
@@ -1154,6 +1497,12 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         case .radialMenu:
             applyAction(.radialMenu, to: controls, input: input)
             pendingActions[input] = .radialMenu
+        case .hotCommandsMenu:
+            applyAction(.hotCommandsMenu, to: controls, input: input)
+            pendingActions[input] = .hotCommandsMenu
+        case .notificationBrowser:
+            applyAction(.notificationBrowser, to: controls, input: input)
+            pendingActions[input] = .notificationBrowser
         case .command:
             let command = controls.commandField.stringValue
             applyAction(.command(command), to: controls, input: input)
@@ -1192,7 +1541,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             let command = controls.commandField.stringValue
             applyRadialAction(.command(command), to: controls)
             radialPendingActions[selectedRadialDirection] = .command(command)
-        case .radialMenu, .scrollY:
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY:
             applyRadialAction(.none, to: controls)
             radialPendingActions[selectedRadialDirection] = MappingAction.none
         case .none:
@@ -1203,6 +1552,41 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         refreshRadialPreview()
     }
 
+    @objc private func hotActionPopupChanged(_ sender: NSPopUpButton) {
+        guard let index = hotActionPopupMap[sender], hotPendingItems.indices.contains(index) else { return }
+        let controls = hotRowControls[index]
+        guard let rawKind = sender.selectedItem?.representedObject as? String, let kind = MappingKind(rawValue: rawKind) else { return }
+        switch kind {
+        case .combo:
+            let combo = comboFromControls(keyField: controls.keyField, modifierButtons: controls.modifierButtons, fallbackKey: "K")
+            applyHotAction(.combo(combo), to: controls)
+            hotPendingItems[index].action = .combo(combo)
+        case .spaceLeft:
+            applyHotAction(.spaceLeft, to: controls)
+            hotPendingItems[index].action = .spaceLeft
+        case .spaceRight:
+            applyHotAction(.spaceRight, to: controls)
+            hotPendingItems[index].action = .spaceRight
+        case .windowCycle:
+            applyHotAction(.windowCycle, to: controls)
+            hotPendingItems[index].action = .windowCycle
+        case .toggleEnabled:
+            applyHotAction(.toggleEnabled, to: controls)
+            hotPendingItems[index].action = .toggleEnabled
+        case .command:
+            let command = controls.commandField.stringValue
+            applyHotAction(.command(command), to: controls)
+            hotPendingItems[index].action = .command(command)
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY:
+            applyHotAction(.none, to: controls)
+            hotPendingItems[index].action = .none
+        case .none:
+            applyHotAction(.none, to: controls)
+            hotPendingItems[index].action = .none
+        }
+        updateSaveState()
+    }
+
     @objc private func modifierChanged(_ sender: NSButton) {
         guard let mapping = modifierButtonMap[sender] else { return }
         updateComboFromControls(for: mapping.input)
@@ -1210,6 +1594,11 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
 
     @objc private func radialModifierChanged(_ sender: NSButton) {
         updateComboFromControls(for: selectedRadialDirection)
+    }
+
+    @objc private func hotModifierChanged(_ sender: NSButton) {
+        guard let mapping = hotModifierButtonMap[sender] else { return }
+        updateHotComboFromControls(index: mapping.index)
     }
 
     @objc private func radialColorChanged(_ sender: NSColorWell) {
@@ -1248,6 +1637,18 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         }
         if let input = commandFieldMap[field] {
             updateCommandFromControls(for: input)
+            return
+        }
+        if let index = hotLabelFieldMap[field] {
+            updateHotLabelFromControls(index: index)
+            return
+        }
+        if let index = hotKeyFieldMap[field] {
+            updateHotComboFromControls(index: index)
+            return
+        }
+        if let index = hotCommandFieldMap[field] {
+            updateHotCommandFromControls(index: index)
             return
         }
         if field === radialEditorControls?.keyField {
@@ -1369,22 +1770,26 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     }
 
     private func comboFromControls(_ controls: RowControls, fallbackKey: String?) -> KeyCombo {
-        var keyToken = controls.keyField.stringValue
+        comboFromControls(keyField: controls.keyField, modifierButtons: controls.modifierButtons, fallbackKey: fallbackKey)
+    }
+
+    private func comboFromControls(keyField: NSTextField, modifierButtons: [KeyModifier: NSButton], fallbackKey: String?) -> KeyCombo {
+        var keyToken = keyField.stringValue
         let normalized = KeyCombo.normalizeKey(keyToken)
         if !KeyCombo.isValidKeyToken(normalized) {
             if let fallbackKey {
                 keyToken = fallbackKey
-                controls.keyField.stringValue = fallbackKey
-                controls.keyField.textColor = MashDeckDesign.Colors.textPrimary
+                keyField.stringValue = fallbackKey
+                keyField.textColor = MashDeckDesign.Colors.textPrimary
             } else {
-                controls.keyField.textColor = MashDeckDesign.Colors.error
+                keyField.textColor = MashDeckDesign.Colors.error
             }
         } else {
-            controls.keyField.textColor = MashDeckDesign.Colors.textPrimary
+            keyField.textColor = MashDeckDesign.Colors.textPrimary
         }
 
-        let resolvedKey = KeyCombo.normalizeKey(controls.keyField.stringValue)
-        let modifiers = controls.modifierButtons.compactMap { modifier, button -> KeyModifier? in
+        let resolvedKey = KeyCombo.normalizeKey(keyField.stringValue)
+        let modifiers = modifierButtons.compactMap { modifier, button -> KeyModifier? in
             button.state == .on ? modifier : nil
         }
         return KeyCombo(key: resolvedKey, modifiers: modifiers)
@@ -1409,11 +1814,13 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         radialPendingImagePaths = RadialDirection.allCases.reduce(into: [:]) { result, direction in
             result[direction] = radialStore.defaultImagePath(for: direction) ?? ""
         }
+        hotPendingItems = hotStore.defaultItems()
         for input in ControlInput.allCases {
             guard let controls = rowControls[input] else { continue }
             applyAction(pendingActions[input] ?? .none, to: controls, input: input)
         }
         selectRadialDirection(selectedRadialDirection)
+        rebuildHotCommandsList()
         updateSaveState()
         refreshRadialPreview()
     }
@@ -1425,6 +1832,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         radialStore.setIcons(radialPendingIcons)
         radialStore.setColors(radialPendingColors)
         radialStore.setImagePaths(radialPendingImagePaths)
+        hotStore.setItems(hotPendingItems)
         updateSaveState()
     }
 
@@ -1506,12 +1914,18 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
                         result[direction] = self.radialStore.imagePath(for: direction) ?? ""
                     }
                 }
+                if !loaded.hotCommands.isEmpty {
+                    self.hotPendingItems = loaded.hotCommands
+                } else {
+                    self.hotPendingItems = self.hotStore.items()
+                }
                 for input in ControlInput.allCases {
                     guard let controls = self.rowControls[input] else { continue }
                     self.applyAction(self.pendingActions[input] ?? .none, to: controls, input: input)
                 }
                 self.selectRadialDirection(self.selectedRadialDirection)
                 self.refreshRadialPreview()
+                self.rebuildHotCommandsList()
                 self.updateSaveState()
             } catch {
                 self.presentError(error)
@@ -1541,7 +1955,8 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         let isDirtyImages = RadialDirection.allCases.contains { direction in
             radialPendingImagePaths[direction] != (radialStore.imagePath(for: direction) ?? "")
         }
-        saveButton.isEnabled = isDirtyInputs || isDirtyRadial || isDirtyLabels || isDirtyIcons || isDirtyColors || isDirtyImages
+        let isDirtyHot = hotPendingItems != hotStore.items()
+        saveButton.isEnabled = isDirtyInputs || isDirtyRadial || isDirtyLabels || isDirtyIcons || isDirtyColors || isDirtyImages || isDirtyHot
     }
 
     private func selectRadialDirection(_ direction: RadialDirection) {
@@ -1596,6 +2011,12 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         let radialImages = RadialDirection.allCases.reduce(into: [String: String]()) { result, direction in
             result[String(direction.rawValue)] = radialPendingImagePaths[direction] ?? radialStore.imagePath(for: direction) ?? ""
         }
+        let hotCommands = hotPendingItems.map { item in
+            [
+                "label": item.label,
+                "action": item.action.storageValue
+            ]
+        }
         return [
             "mappings": mappingPayload,
             "radial": [
@@ -1604,16 +2025,17 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
                 "icons": radialIcons,
                 "colors": radialColors,
                 "images": radialImages
-            ]
+            ],
+            "hotCommands": hotCommands
         ]
     }
 
-    private func loadMappingsPayload(from object: Any) -> (actions: [ControlInput: MappingAction], radialActions: [RadialDirection: MappingAction], radialLabels: [RadialDirection: String], radialIcons: [RadialDirection: String], radialColors: [RadialDirection: NSColor], radialImages: [RadialDirection: String]) {
+    private func loadMappingsPayload(from object: Any) -> (actions: [ControlInput: MappingAction], radialActions: [RadialDirection: MappingAction], radialLabels: [RadialDirection: String], radialIcons: [RadialDirection: String], radialColors: [RadialDirection: NSColor], radialImages: [RadialDirection: String], hotCommands: [HotCommandItem]) {
         if let legacy = object as? [String: String] {
-            return (actions: actionsFromMap(legacy), radialActions: [:], radialLabels: [:], radialIcons: [:], radialColors: [:], radialImages: [:])
+            return (actions: actionsFromMap(legacy), radialActions: [:], radialLabels: [:], radialIcons: [:], radialColors: [:], radialImages: [:], hotCommands: [])
         }
         guard let dict = object as? [String: Any] else {
-            return (actions: [:], radialActions: [:], radialLabels: [:], radialIcons: [:], radialColors: [:], radialImages: [:])
+            return (actions: [:], radialActions: [:], radialLabels: [:], radialIcons: [:], radialColors: [:], radialImages: [:], hotCommands: [])
         }
         let actions = actionsFromMap(dict["mappings"] as? [String: String] ?? [:])
         let radialDict = dict["radial"] as? [String: Any] ?? [:]
@@ -1622,7 +2044,8 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         let radialIcons = radialIconsFromMap(radialDict["icons"] as? [String: String] ?? [:])
         let radialColors = radialColorsFromMap(radialDict["colors"] as? [String: String] ?? [:])
         let radialImages = radialImagesFromMap(radialDict["images"] as? [String: String] ?? [:])
-        return (actions: actions, radialActions: radialActions, radialLabels: radialLabels, radialIcons: radialIcons, radialColors: radialColors, radialImages: radialImages)
+        let hotCommands = hotCommandsFromPayload(dict["hotCommands"])
+        return (actions: actions, radialActions: radialActions, radialLabels: radialLabels, radialIcons: radialIcons, radialColors: radialColors, radialImages: radialImages, hotCommands: hotCommands)
     }
 
     private func actionsFromMap(_ map: [String: String]) -> [ControlInput: MappingAction] {
@@ -1675,6 +2098,18 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         for (key, value) in map {
             guard let raw = Int(key), let direction = RadialDirection(rawValue: raw) else { continue }
             result[direction] = value
+        }
+        return result
+    }
+
+    private func hotCommandsFromPayload(_ payload: Any?) -> [HotCommandItem] {
+        guard let items = payload as? [[String: Any]] else { return [] }
+        var result: [HotCommandItem] = []
+        for item in items {
+            let label = item["label"] as? String ?? ""
+            let actionValue = item["action"] as? String ?? ""
+            guard let action = MappingAction.fromStorage(actionValue) else { continue }
+            result.append(HotCommandItem(label: label, action: action))
         }
         return result
     }

@@ -20,6 +20,8 @@ final class ControllerMapper {
     private var startPressed = false
     private var dpadUpPressed = false
     private var dpadDownPressed = false
+    private var dpadLeftPressed = false
+    private var dpadRightPressed = false
     private var voicePressed = false
     private var selectPressed = false
     private var xPressed = false
@@ -32,6 +34,8 @@ final class ControllerMapper {
     private let yabaiPath: String?
     private let skyLight = SkyLight()
     private let radialMenuController: RadialMenuController
+    private let hotCommandController: HotCommandController
+    private let notificationBrowserController: NotificationBrowserController
     private let diagnosticOrder: [String] = ["R2", "R1", "L2", "L1"]
     private var diagnosticIndex = 0
     private var pollTimer: Timer?
@@ -46,8 +50,15 @@ final class ControllerMapper {
         self.yabaiPath = ControllerMapper.resolveYabaiPath()
         let radialStore = RadialMenuStore()
         self.radialMenuController = RadialMenuController(store: radialStore)
+        let hotStore = HotCommandStore()
+        self.hotCommandController = HotCommandController(store: hotStore)
+        let notificationStore = NotificationStore()
+        self.notificationBrowserController = NotificationBrowserController(store: notificationStore)
         self.radialMenuController.onActionSelected = { [weak self] action, direction in
             self?.performRadialAction(action, direction: direction)
+        }
+        self.hotCommandController.onActionSelected = { [weak self] item, index in
+            self?.performHotCommandAction(item, index: index)
         }
     }
 
@@ -171,6 +182,14 @@ final class ControllerMapper {
             self?.handleDpadFromGamepad()
         }
 
+        gamepad.dpad.left.valueChangedHandler = { [weak self] _, _, _ in
+            self?.handleDpadFromGamepad()
+        }
+
+        gamepad.dpad.right.valueChangedHandler = { [weak self] _, _, _ in
+            self?.handleDpadFromGamepad()
+        }
+
         if !gamepads.contains(where: { $0 === gamepad }) {
             gamepads.append(gamepad)
         }
@@ -242,8 +261,8 @@ final class ControllerMapper {
         let leftStickX = gamepad.leftThumbstick.xAxis.value
         let leftStickY = gamepad.leftThumbstick.yAxis.value
 
-        if config.debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || l3Pressed || r3Pressed || aPressed || bPressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed || abs(rightStickY) > scrollDeadzone) {
-            AppLog.shared.log("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) L3=\(l3Pressed) R3=\(r3Pressed) A=\(aPressed) B=\(bPressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed) RightY=\(rightStickY)", level: .debug)
+        if config.debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || l3Pressed || r3Pressed || aPressed || bPressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed || dpadState.leftPressed || dpadState.rightPressed || abs(rightStickY) > scrollDeadzone) {
+            AppLog.shared.log("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) L3=\(l3Pressed) R3=\(r3Pressed) A=\(aPressed) B=\(bPressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed) DpadLeft=\(dpadState.leftPressed) DpadRight=\(dpadState.rightPressed) RightY=\(rightStickY)", level: .debug)
         }
 
         handleTrigger(value: leftValue, isLeft: true)
@@ -260,6 +279,8 @@ final class ControllerMapper {
         handleSelectButton(value: selectState.value, pressed: selectState.pressed)
         handleDpadUp(value: dpadState.upValue, pressed: dpadState.upPressed)
         handleDpadDown(value: dpadState.downValue, pressed: dpadState.downPressed)
+        handleDpadLeft(value: dpadState.leftValue, pressed: dpadState.leftPressed)
+        handleDpadRight(value: dpadState.rightValue, pressed: dpadState.rightPressed)
         handleRightStickScroll(value: rightStickY)
         handleLeftStickInput(x: leftStickX, y: leftStickY)
     }
@@ -375,6 +396,26 @@ final class ControllerMapper {
     }
 
     private func handleButtonA(value: Float, pressed: Bool) {
+        if notificationBrowserController.isVisible {
+            if pressed || value > 0.5 {
+                aPressed = true
+                return
+            }
+            guard aPressed else { return }
+            aPressed = false
+            notificationBrowserController.confirmSelection()
+            return
+        }
+        if hotCommandController.isVisible {
+            if pressed || value > 0.5 {
+                aPressed = true
+                return
+            }
+            guard aPressed else { return }
+            aPressed = false
+            hotCommandController.confirmSelection()
+            return
+        }
         if radialMenuController.isVisible {
             if pressed || value > 0.5 {
                 aPressed = true
@@ -396,6 +437,26 @@ final class ControllerMapper {
     }
 
     private func handleButtonB(value: Float, pressed: Bool) {
+        if notificationBrowserController.isVisible {
+            if pressed || value > 0.5 {
+                bPressed = true
+                return
+            }
+            guard bPressed else { return }
+            bPressed = false
+            notificationBrowserController.cancel()
+            return
+        }
+        if hotCommandController.isVisible {
+            if pressed || value > 0.5 {
+                bPressed = true
+                return
+            }
+            guard bPressed else { return }
+            bPressed = false
+            hotCommandController.cancel()
+            return
+        }
         if radialMenuController.isVisible {
             if pressed || value > 0.5 {
                 bPressed = true
@@ -465,6 +526,26 @@ final class ControllerMapper {
     }
 
     private func handleDpadUp(value: Float, pressed: Bool) {
+        if notificationBrowserController.isVisible {
+            if pressed || value > 0.5 {
+                dpadUpPressed = true
+                return
+            }
+            guard dpadUpPressed else { return }
+            dpadUpPressed = false
+            notificationBrowserController.moveSelection(delta: -1)
+            return
+        }
+        if hotCommandController.isVisible {
+            if pressed || value > 0.5 {
+                dpadUpPressed = true
+                return
+            }
+            guard dpadUpPressed else { return }
+            dpadUpPressed = false
+            hotCommandController.moveSelection(delta: -1)
+            return
+        }
         guard shouldHandleInput(.dpadUp) else { return }
         if pressed || value > 0.5 {
             dpadUpPressed = true
@@ -476,6 +557,26 @@ final class ControllerMapper {
     }
 
     private func handleDpadDown(value: Float, pressed: Bool) {
+        if notificationBrowserController.isVisible {
+            if pressed || value > 0.5 {
+                dpadDownPressed = true
+                return
+            }
+            guard dpadDownPressed else { return }
+            dpadDownPressed = false
+            notificationBrowserController.moveSelection(delta: 1)
+            return
+        }
+        if hotCommandController.isVisible {
+            if pressed || value > 0.5 {
+                dpadDownPressed = true
+                return
+            }
+            guard dpadDownPressed else { return }
+            dpadDownPressed = false
+            hotCommandController.moveSelection(delta: 1)
+            return
+        }
         guard shouldHandleInput(.dpadDown) else { return }
         if pressed || value > 0.5 {
             dpadDownPressed = true
@@ -486,7 +587,37 @@ final class ControllerMapper {
         performAction(mappingStore.action(for: .dpadDown), input: .dpadDown, value: value)
     }
 
+    private func handleDpadLeft(value: Float, pressed: Bool) {
+        guard shouldHandleInput(.dpadLeft) else { return }
+        if pressed || value > 0.5 {
+            dpadLeftPressed = true
+            return
+        }
+        guard dpadLeftPressed else { return }
+        dpadLeftPressed = false
+        performAction(mappingStore.action(for: .dpadLeft), input: .dpadLeft, value: value)
+    }
+
+    private func handleDpadRight(value: Float, pressed: Bool) {
+        guard shouldHandleInput(.dpadRight) else { return }
+        if pressed || value > 0.5 {
+            dpadRightPressed = true
+            return
+        }
+        guard dpadRightPressed else { return }
+        dpadRightPressed = false
+        performAction(mappingStore.action(for: .dpadRight), input: .dpadRight, value: value)
+    }
+
     private func handleRightStickScroll(value: Float) {
+        if notificationBrowserController.isVisible {
+            notificationBrowserController.updateAxis(y: CGFloat(value))
+            return
+        }
+        if hotCommandController.isVisible {
+            hotCommandController.updateAxis(y: CGFloat(value))
+            return
+        }
         guard shouldHandleInput(.rightStickY) else { return }
         guard mappingStore.action(for: .rightStickY) == .scrollY else { return }
         if abs(value) < scrollDeadzone { return }
@@ -497,6 +628,14 @@ final class ControllerMapper {
     }
 
     private func handleLeftStickInput(x: Float, y: Float) {
+        if notificationBrowserController.isVisible {
+            notificationBrowserController.updateAxis(y: CGFloat(y))
+            return
+        }
+        if hotCommandController.isVisible {
+            hotCommandController.updateAxis(y: CGFloat(y))
+            return
+        }
         guard radialMenuController.isVisible else { return }
         radialMenuController.updateDirection(x: CGFloat(x), y: CGFloat(y))
     }
@@ -506,21 +645,34 @@ final class ControllerMapper {
         let state = dpadState(gamepad: gamepad)
         handleDpadUp(value: state.upValue, pressed: state.upPressed)
         handleDpadDown(value: state.downValue, pressed: state.downPressed)
+        handleDpadLeft(value: state.leftValue, pressed: state.leftPressed)
+        handleDpadRight(value: state.rightValue, pressed: state.rightPressed)
     }
 
-    private func dpadState(gamepad: GCExtendedGamepad) -> (upPressed: Bool, upValue: Float, downPressed: Bool, downValue: Float) {
+    private func dpadState(gamepad: GCExtendedGamepad) -> (upPressed: Bool, upValue: Float, downPressed: Bool, downValue: Float, leftPressed: Bool, leftValue: Float, rightPressed: Bool, rightValue: Float) {
         let upPressed = gamepad.dpad.up.isPressed
         let upValue = gamepad.dpad.up.value
         let downPressed = gamepad.dpad.down.isPressed
         let downValue = gamepad.dpad.down.value
+        let leftPressed = gamepad.dpad.left.isPressed
+        let leftValue = gamepad.dpad.left.value
+        let rightPressed = gamepad.dpad.right.isPressed
+        let rightValue = gamepad.dpad.right.value
         let axisValue = gamepad.dpad.yAxis.value
         let axisUp = axisValue > 0.5
         let axisDown = axisValue < -0.5
+        let axisXValue = gamepad.dpad.xAxis.value
+        let axisLeft = axisXValue < -0.5
+        let axisRight = axisXValue > 0.5
         let finalUpPressed = upPressed || axisUp
         let finalDownPressed = downPressed || axisDown
         let finalUpValue = max(upValue, axisValue > 0 ? axisValue : 0)
         let finalDownValue = max(downValue, axisValue < 0 ? -axisValue : 0)
-        return (finalUpPressed, finalUpValue, finalDownPressed, finalDownValue)
+        let finalLeftPressed = leftPressed || axisLeft
+        let finalRightPressed = rightPressed || axisRight
+        let finalLeftValue = max(leftValue, axisXValue < 0 ? -axisXValue : 0)
+        let finalRightValue = max(rightValue, axisXValue > 0 ? axisXValue : 0)
+        return (finalUpPressed, finalUpValue, finalDownPressed, finalDownValue, finalLeftPressed, finalLeftValue, finalRightPressed, finalRightValue)
     }
 
     private func sendCombo(keyCode: CGKeyCode, modifiers: [CGKeyCode], label: String, diagnosticKey: String) {
@@ -569,7 +721,17 @@ final class ControllerMapper {
         if config.debug {
             AppLog.shared.log("Radial: \(direction.label) -> \(action.label)", level: .debug)
         }
+        radialMenuController.restorePreviousFocus()
         executeAction(action, label: "Radial \(direction.label)", diagnosticKey: direction.label, value: 1.0)
+    }
+
+    private func performHotCommandAction(_ item: HotCommandItem, index: Int) {
+        let label = item.displayLabel.isEmpty ? "Hot Command \(index + 1)" : item.displayLabel
+        if config.debug {
+            AppLog.shared.log("Hot: \(label) -> \(item.action.label)", level: .debug)
+        }
+        hotCommandController.restorePreviousFocus()
+        executeAction(item.action, label: "Hot \(label)", diagnosticKey: "Hot\(index + 1)", value: 1.0)
     }
 
     private func executeAction(_ action: MappingAction, label: String, diagnosticKey: String, value: Float) {
@@ -603,6 +765,16 @@ final class ControllerMapper {
         case .radialMenu:
             radialMenuController.toggle()
             if radialMenuController.isVisible {
+                resetPressedState()
+            }
+        case .hotCommandsMenu:
+            hotCommandController.toggle()
+            if hotCommandController.isVisible {
+                resetPressedState()
+            }
+        case .notificationBrowser:
+            notificationBrowserController.toggle()
+            if notificationBrowserController.isVisible {
                 resetPressedState()
             }
         case .command(let command):
@@ -733,6 +905,14 @@ final class ControllerMapper {
             let action = mappingStore.action(for: input)
             return action == .radialMenu
         }
+        if hotCommandController.isVisible {
+            let action = mappingStore.action(for: input)
+            return action == .hotCommandsMenu
+        }
+        if notificationBrowserController.isVisible {
+            let action = mappingStore.action(for: input)
+            return action == .notificationBrowser
+        }
         if isEnabled {
             return true
         }
@@ -769,6 +949,8 @@ final class ControllerMapper {
         startPressed = false
         dpadUpPressed = false
         dpadDownPressed = false
+        dpadLeftPressed = false
+        dpadRightPressed = false
         voicePressed = false
         selectPressed = false
         xPressed = false
@@ -777,6 +959,12 @@ final class ControllerMapper {
 
 let arguments = CommandLine.arguments
 var menuBarDelegate: AnyObject?
+if UpdateCLI.runIfRequested() {
+    exit(0)
+}
+if ConfigCLI.runIfRequested() {
+    exit(0)
+}
 let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
 let useAppDefaults = isAppBundle && !arguments.contains("--no-app-defaults")
 let config = ControllerConfig.fromArguments(appDefaults: useAppDefaults)

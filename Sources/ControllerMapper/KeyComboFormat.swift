@@ -185,6 +185,15 @@ struct KeyCombo: Equatable {
 
     static func normalizeKey(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed == "~" {
+            return "`"
+        }
+        if trimmed == "|" {
+            return "\\"
+        }
+        if trimmed == "`" || trimmed == "\\" {
+            return trimmed
+        }
         if trimmed.count == 1 {
             return trimmed.uppercased()
         }
@@ -202,6 +211,14 @@ struct KeyCombo: Equatable {
     }
 
     private static let namedKeyMap: [String: String] = [
+        "`": "`",
+        "~": "`",
+        "grave": "`",
+        "backtick": "`",
+        "\\": "\\",
+        "|": "\\",
+        "backslash": "\\",
+        "pipe": "\\",
         "tab": "Tab",
         "return": "Return",
         "enter": "Return",

@@ -37,6 +37,12 @@ struct NotificationItem: Equatable {
         let sessionLabel = session.isEmpty ? "Session" : session
         return "\(sessionLabel) (w\(windowIndex) t\(tabIndex) v\(viewIndex))"
     }
+
+    var guidSuffix: String {
+        guard let sessionGuid, !sessionGuid.isEmpty else { return "" }
+        let suffix = String(sessionGuid.suffix(6))
+        return "GUID \(suffix)"
+    }
 }
 
 final class NotificationStore {
@@ -45,6 +51,7 @@ final class NotificationStore {
     private let defaults: UserDefaults
     private let readKey = "mashdeck.notifications.readIds"
     private let filterKey = "mashdeck.notifications.filter"
+    private let dedupeKey = "mashdeck.notifications.deduplicate"
 
     init(logPath: String = "/tmp/iterm2-notify.log", maxItems: Int = 200, defaults: UserDefaults = .standard) {
         self.logPath = logPath
@@ -66,10 +73,13 @@ final class NotificationStore {
         if filter != "All" {
             parsed = parsed.filter { $0.title == filter }
         }
+        if isDeduplicating() {
+            parsed = deduplicated(parsed)
+        }
         if parsed.count > maxItems {
             parsed = Array(parsed.suffix(maxItems))
         }
-        return parsed.reversed()
+        return parsed.sorted { $0.timestamp > $1.timestamp }
     }
 
     func currentFilter() -> String {
@@ -78,6 +88,17 @@ final class NotificationStore {
 
     func setFilter(_ filter: String) {
         defaults.set(filter, forKey: filterKey)
+    }
+
+    func isDeduplicating() -> Bool {
+        if defaults.object(forKey: dedupeKey) == nil {
+            return true
+        }
+        return defaults.bool(forKey: dedupeKey)
+    }
+
+    func setDeduplicating(_ enabled: Bool) {
+        defaults.set(enabled, forKey: dedupeKey)
     }
 
     func isRead(_ item: NotificationItem) -> Bool {
@@ -116,6 +137,26 @@ final class NotificationStore {
         let stored = defaults.array(forKey: readKey) as? [String] ?? []
         return Set(stored)
     }
+
+    private func deduplicated(_ items: [NotificationItem]) -> [NotificationItem] {
+        var latestByKey: [String: NotificationItem] = [:]
+        for item in items {
+            let key: String
+            if let guid = item.sessionGuid, !guid.isEmpty {
+                key = guid
+            } else {
+                key = "\(item.title)|\(item.sessionName ?? "")"
+            }
+            if let existing = latestByKey[key] {
+                if item.timestamp >= existing.timestamp {
+                    latestByKey[key] = item
+                }
+            } else {
+                latestByKey[key] = item
+            }
+        }
+        return Array(latestByKey.values)
+    }
 }
 
 final class NotificationBrowserController {
@@ -123,6 +164,7 @@ final class NotificationBrowserController {
     private let window: NotificationPanel
     private let listView: NotificationListView
     private let filterPopup: NSPopUpButton
+    private let dedupeToggle: NSButton
     private let listHeightConstraint: NSLayoutConstraint
     private let deadzone: CGFloat = 0.35
     private let maxVisibleRows = 6
@@ -161,11 +203,15 @@ final class NotificationBrowserController {
             popup.selectItem(at: index)
         }
         self.filterPopup = popup
+        let dedupe = NSButton(checkboxWithTitle: "Group", target: nil, action: nil)
+        dedupe.font = MashDeckDesign.Typography.caption(size: 11)
+        dedupe.state = store.isDeduplicating() ? .on : .off
+        self.dedupeToggle = dedupe
 
         listView.translatesAutoresizingMaskIntoConstraints = false
         listHeightConstraint = listView.heightAnchor.constraint(equalToConstant: listView.height(for: 1))
 
-        let headerStack = NSStackView(views: [titleLabel, popup, hintLabel])
+        let headerStack = NSStackView(views: [titleLabel, popup, dedupe, hintLabel])
         headerStack.orientation = .horizontal
         headerStack.distribution = .equalSpacing
         headerStack.alignment = .centerY
@@ -192,11 +238,13 @@ final class NotificationBrowserController {
         panel.hasShadow = true
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenAuxiliary]
-        panel.ignoresMouseEvents = true
+        panel.ignoresMouseEvents = false
         panel.contentView = contentView
         self.window = panel
         self.filterPopup.target = self
         self.filterPopup.action = #selector(filterChanged(_:))
+        self.dedupeToggle.target = self
+        self.dedupeToggle.action = #selector(dedupeChanged(_:))
     }
 
     var isVisible: Bool {
@@ -308,10 +356,14 @@ final class NotificationBrowserController {
     }
 
     private func centerWindow() {
-        guard let screen = NSScreen.main else { return }
+        let mousePoint = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(mousePoint) }) ?? NSScreen.main
+        guard let screen else { return }
         let screenFrame = screen.visibleFrame
         let size = window.frame.size
-        let origin = NSPoint(x: screenFrame.midX - size.width / 2, y: screenFrame.midY - size.height / 2)
+        var origin = NSPoint(x: screenFrame.midX - size.width / 2, y: screenFrame.midY - size.height / 2)
+        origin.x = max(screenFrame.minX + 12, min(origin.x, screenFrame.maxX - size.width - 12))
+        origin.y = max(screenFrame.minY + 12, min(origin.y, screenFrame.maxY - size.height - 12))
         window.setFrameOrigin(origin)
     }
 
@@ -335,6 +387,12 @@ final class NotificationBrowserController {
     @objc private func filterChanged(_ sender: NSPopUpButton) {
         let value = sender.selectedItem?.title ?? "Alert"
         store.setFilter(value)
+        refreshItems()
+        updateList()
+    }
+
+    @objc private func dedupeChanged(_ sender: NSButton) {
+        store.setDeduplicating(sender.state == .on)
         refreshItems()
         updateList()
     }
@@ -488,6 +546,7 @@ final class NotificationRowView: NSView {
 
     private let titleField = NSTextField(labelWithString: "")
     private let detailField = NSTextField(labelWithString: "")
+    private let flagView = NSView()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -506,6 +565,12 @@ final class NotificationRowView: NSView {
         detailField.lineBreakMode = .byWordWrapping
         detailField.maximumNumberOfLines = 3
 
+        flagView.wantsLayer = true
+        flagView.layer?.cornerRadius = 3
+        flagView.layer?.cornerCurve = .continuous
+        flagView.layer?.backgroundColor = MashDeckDesign.Colors.warning.cgColor
+        flagView.translatesAutoresizingMaskIntoConstraints = false
+
         let stack = NSStackView(views: [titleField, detailField])
         stack.orientation = .vertical
         stack.spacing = 2
@@ -514,9 +579,17 @@ final class NotificationRowView: NSView {
 
         addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: MashDeckDesign.Spacing.md),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: MashDeckDesign.Spacing.md + 10),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -MashDeckDesign.Spacing.md),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+
+        addSubview(flagView)
+        NSLayoutConstraint.activate([
+            flagView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: MashDeckDesign.Spacing.sm),
+            flagView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            flagView.widthAnchor.constraint(equalToConstant: 6),
+            flagView.heightAnchor.constraint(equalToConstant: 26)
         ])
     }
 
@@ -527,7 +600,8 @@ final class NotificationRowView: NSView {
 
     func apply(item: NotificationItem, selected: Bool, isRead: Bool) {
         let titleLine = item.displayTitle
-        let detail = item.locationLine.isEmpty ? item.detailLine : "\(item.locationLine) • \(item.detailLine)"
+        let parts = [item.guidSuffix, item.locationLine, item.detailLine].filter { !$0.isEmpty }
+        let detail = parts.joined(separator: " • ")
         titleField.stringValue = titleLine
         detailField.stringValue = detail
         detailField.isHidden = detail.isEmpty
@@ -540,9 +614,16 @@ final class NotificationRowView: NSView {
             titleField.textColor = MashDeckDesign.Colors.textPrimary
             detailField.textColor = MashDeckDesign.Colors.textSecondary
         } else {
-            layer?.backgroundColor = NSColor.clear.cgColor
-            titleField.textColor = isRead ? MashDeckDesign.Colors.textMuted : MashDeckDesign.Colors.textPrimary
-            detailField.textColor = isRead ? MashDeckDesign.Colors.textMuted.withAlphaComponent(0.8) : MashDeckDesign.Colors.textMuted
+            if isRead {
+                layer?.backgroundColor = NSColor.clear.cgColor
+                titleField.textColor = MashDeckDesign.Colors.textMuted
+                detailField.textColor = MashDeckDesign.Colors.textMuted.withAlphaComponent(0.8)
+            } else {
+                layer?.backgroundColor = MashDeckDesign.Colors.warning.withAlphaComponent(0.16).cgColor
+                titleField.textColor = MashDeckDesign.Colors.warning
+                detailField.textColor = MashDeckDesign.Colors.textSecondary
+            }
         }
+        flagView.isHidden = isRead
     }
 }

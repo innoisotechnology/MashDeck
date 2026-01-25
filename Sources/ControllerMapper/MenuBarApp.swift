@@ -21,6 +21,10 @@ final class MenuBarApp: NSObject {
     private var toggleItem: NSMenuItem?
     private var logsWindow: LogWindowController?
     private var controllerNames: [String] = []
+    private var updateItem: NSMenuItem?
+    private var latestReleaseURL: URL?
+    private var didShowUpdateAlert = false
+    private var defaultsObserver: Any?
 
     init(mapper: ControllerMapper, mappingStore: MappingStore) {
         self.mapper = mapper
@@ -59,6 +63,11 @@ final class MenuBarApp: NSObject {
         configItem.target = self
         menu.addItem(configItem)
 
+        let updateItem = NSMenuItem(title: "Check for Updates...", action: #selector(checkForUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+        self.updateItem = updateItem
+
         let logsItem = NSMenuItem(title: "Logs...", action: #selector(openLogs), keyEquivalent: "")
         logsItem.target = self
         menu.addItem(logsItem)
@@ -89,6 +98,13 @@ final class MenuBarApp: NSObject {
         mappingStore.onChange = { [weak self] in
             self?.refreshMappingsMenu()
         }
+        defaultsObserver = DistributedNotificationCenter.default().addObserver(
+            forName: ConfigCLI.notificationName,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.mappingStore.notifyExternalChange()
+        }
 
         mapper.onControllersChanged = { [weak self] controllers in
             DispatchQueue.main.async {
@@ -110,6 +126,7 @@ final class MenuBarApp: NSObject {
     func start() {
         refreshPermissionsAndMaybeStart()
         scheduleMappingsAutomationIfNeeded()
+        checkForUpdatesOnLaunch()
     }
 
     @objc private func toggleEnabled(_ sender: NSMenuItem) {
@@ -121,6 +138,15 @@ final class MenuBarApp: NSObject {
 
     @objc private func quitApp() {
         NSApp.terminate(nil)
+    }
+
+    @objc private func checkForUpdates() {
+        updateItem?.title = "Checking for Updates..."
+        UpdateChecker.check { [weak self] result in
+            DispatchQueue.main.async {
+                self?.handleUpdateCheckResult(result)
+            }
+        }
     }
 
     private func updateStatusLine() {
@@ -152,6 +178,54 @@ final class MenuBarApp: NSObject {
             statusItem.button?.image = symbol?.withSymbolConfiguration(config)
             statusItem.button?.image?.isTemplate = false
         }
+    }
+
+    private func checkForUpdatesOnLaunch() {
+        UpdateChecker.check { [weak self] result in
+            DispatchQueue.main.async {
+                self?.handleUpdateCheckResult(result, showAlert: true)
+            }
+        }
+    }
+
+    private func handleUpdateCheckResult(_ result: Result<UpdateInfo?, Error>, showAlert: Bool = false) {
+        switch result {
+        case .success(let info):
+            guard let info else {
+                updateItem?.title = "Check for Updates..."
+                updateItem?.action = #selector(checkForUpdates)
+                return
+            }
+            let current = UpdateChecker.currentVersion()
+            let updateAvailable = UpdateChecker.isUpdateAvailable(current: current, latestTag: info.tagName)
+            if updateAvailable {
+                updateItem?.title = "Update Available: \(info.tagName)"
+                latestReleaseURL = URL(string: info.htmlUrl)
+                updateItem?.action = #selector(openReleasePage)
+                if showAlert && !didShowUpdateAlert {
+                    didShowUpdateAlert = true
+                    let alert = NSAlert()
+                    alert.messageText = "Update Available"
+                    alert.informativeText = "MashDeck \(info.tagName) is available. You're running \(current)."
+                    alert.addButton(withTitle: "Open Release Page")
+                    alert.addButton(withTitle: "Later")
+                    if alert.runModal() == .alertFirstButtonReturn {
+                        openReleasePage()
+                    }
+                }
+            } else {
+                updateItem?.title = "You're Up to Date"
+                updateItem?.action = #selector(checkForUpdates)
+            }
+        case .failure:
+            updateItem?.title = "Check for Updates..."
+            updateItem?.action = #selector(checkForUpdates)
+        }
+    }
+
+    @objc private func openReleasePage() {
+        guard let url = latestReleaseURL else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func updateControllers(_ controllers: [GCController]) {

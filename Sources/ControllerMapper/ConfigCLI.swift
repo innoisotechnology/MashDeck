@@ -26,9 +26,7 @@ enum ConfigCLI {
             args.removeAll { $0 == "--no-notify" }
         }
 
-        guard let defaults = UserDefaults(suiteName: domain) else {
-            throw CLIError("Unable to open defaults domain: \(domain)")
-        }
+        let defaults = try CLIUserDefaults.open(domain: domain)
 
         guard let command = args.first else {
             throw CLIError("Missing command")
@@ -367,7 +365,7 @@ enum ConfigCLI {
           controller-mapper config notify
 
         Notes:
-          - Actions use storage tokens (e.g. "spaceLeft", "radialMenu", "combo:C-M:Tab", "command:BASE64").
+          - Actions use storage tokens (e.g. "spaceLeft", "radialMenu", "combo:C-M:Tab", "command:BASE64", "text:BASE64").
           - Directions accept 0-7 or names like northEast/south-west.
           - Inputs accept raw names like l2, r2, dpadUp, dpadLeft, rightStickY.
         """

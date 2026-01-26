@@ -704,6 +704,33 @@ final class ControllerMapper {
         sendCombo(keyCode: keyCode, modifiers: modifierCodes, label: label, diagnosticKey: diagnosticKey)
     }
 
+    private func sendText(_ text: String, label: String, diagnosticKey: String) {
+        guard isEnabled else { return }
+        let trimmed = text.trimmingCharacters(in: .newlines)
+        guard !trimmed.isEmpty else { return }
+        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+        let utf16 = Array(trimmed.utf16)
+        guard !utf16.isEmpty else { return }
+
+        if config.debug {
+            AppLog.shared.log("Insert text: \(label)", level: .debug)
+        }
+
+        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true)
+        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
+        utf16.withUnsafeBufferPointer { buffer in
+            guard let base = buffer.baseAddress else { return }
+            keyDown?.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: base)
+            keyUp?.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: base)
+        }
+        keyDown?.post(tap: .cghidEventTap)
+        keyUp?.post(tap: .cghidEventTap)
+
+        if config.diagnosticMode {
+            advanceDiagnostic(expected: diagnosticKey)
+        }
+    }
+
     private func sendScroll(deltaY: Int32) {
         guard let source = CGEventSource(stateID: .hidSystemState) else { return }
         let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: deltaY, wheel2: 0, wheel3: 0)
@@ -779,6 +806,8 @@ final class ControllerMapper {
             }
         case .command(let command):
             runCommand(command)
+        case .insertText(let text):
+            sendText(text, label: label, diagnosticKey: diagnosticKey)
         case .scrollY:
             if abs(value) < scrollDeadzone { return }
             let scaled = Int32(value * Float(scrollMaxStep))
@@ -960,6 +989,12 @@ final class ControllerMapper {
 let arguments = CommandLine.arguments
 var menuBarDelegate: AnyObject?
 if UpdateCLI.runIfRequested() {
+    exit(0)
+}
+if AddHotCommandCLI.runIfRequested() {
+    exit(0)
+}
+if RemoveHotCommandCLI.runIfRequested() {
     exit(0)
 }
 if ConfigCLI.runIfRequested() {

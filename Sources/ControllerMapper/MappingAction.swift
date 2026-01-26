@@ -10,6 +10,7 @@ enum MappingAction: Equatable {
     case hotCommandsMenu
     case notificationBrowser
     case command(String)
+    case insertText(String)
     case scrollY
     case none
 
@@ -38,6 +39,13 @@ enum MappingAction: Equatable {
             }
             let clipped = trimmed.count > 36 ? String(trimmed.prefix(36)) + "…" : trimmed
             return "Command: \(clipped)"
+        case .insertText(let text):
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                return "Insert Text"
+            }
+            let clipped = trimmed.count > 36 ? String(trimmed.prefix(36)) + "…" : trimmed
+            return "Insert Text: \(clipped)"
         case .scrollY:
             return "Scroll (variable speed)"
         case .none:
@@ -65,6 +73,8 @@ enum MappingAction: Equatable {
             return "notificationBrowser"
         case .command(let command):
             return "command:\(Self.encodeCommand(command))"
+        case .insertText(let text):
+            return "text:\(Self.encodeText(text))"
         case .scrollY:
             return "scrollY"
         case .none:
@@ -120,6 +130,12 @@ enum MappingAction: Equatable {
                 return .command(command)
             }
         }
+        if value.hasPrefix("text:") {
+            let token = String(value.dropFirst("text:".count))
+            if let text = decodeText(token) {
+                return .insertText(text)
+            }
+        }
         switch value {
         case "arrowUp":
             return .combo(KeyCombo(key: "Arrow Up", modifiers: []))
@@ -145,5 +161,17 @@ enum MappingAction: Equatable {
             return nil
         }
         return command
+    }
+
+    private static func encodeText(_ text: String) -> String {
+        let data = Data(text.utf8)
+        return data.base64EncodedString()
+    }
+
+    private static func decodeText(_ token: String) -> String? {
+        guard let data = Data(base64Encoded: token), let text = String(data: data, encoding: .utf8) else {
+            return nil
+        }
+        return text
     }
 }

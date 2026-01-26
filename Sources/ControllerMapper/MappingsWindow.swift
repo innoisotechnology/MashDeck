@@ -380,6 +380,7 @@ private enum MappingKind: String {
     case hotCommandsMenu
     case notificationBrowser
     case command
+    case insertText
     case scrollY
     case none
 
@@ -403,6 +404,8 @@ private enum MappingKind: String {
             return "Notification Browser"
         case .command:
             return "Shell Command"
+        case .insertText:
+            return "Insert Text"
         case .scrollY:
             return "Scroll"
         case .none:
@@ -421,6 +424,7 @@ private enum MappingKind: String {
         case .hotCommandsMenu: return ""
         case .notificationBrowser: return ""
         case .command: return ""
+        case .insertText: return ""
         case .scrollY: return ""
         case .none: return ""
         }
@@ -978,9 +982,11 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     private func updateHotCommandFromControls(index: Int) {
         guard hotPendingItems.indices.contains(index) else { return }
         let controls = hotRowControls[index]
-        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .command else { return }
-        let command = controls.commandField.stringValue
-        hotPendingItems[index].action = .command(command)
+        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String,
+              let kind = MappingKind(rawValue: rawKind),
+              kind == .command || kind == .insertText else { return }
+        let text = controls.commandField.stringValue
+        hotPendingItems[index].action = kind == .insertText ? .insertText(text) : .command(text)
         updateSaveState()
     }
 
@@ -1201,7 +1207,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         // Build layout
         let actionRow = buildEditorRow(label: "Action", control: actionPopup)
         let comboRow = buildEditorRow(label: "Key Combo", control: comboStack)
-        let commandRow = buildEditorRow(label: "Command", control: commandStack)
+        let commandRow = buildEditorRow(label: "Command/Text", control: commandStack)
         let labelRow = buildEditorRow(label: "Label", control: labelField)
 
         let iconRow = NSStackView(views: [iconField, colorWell])
@@ -1272,15 +1278,15 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         if input == .rightStickY {
             return [.scrollY, .none]
         }
-        return [.combo, .command, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .hotCommandsMenu, .notificationBrowser, .none]
+        return [.combo, .command, .insertText, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .hotCommandsMenu, .notificationBrowser, .none]
     }
 
     private func allowedKindsForRadial() -> [MappingKind] {
-        [.combo, .command, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .none]
+        [.combo, .command, .insertText, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .none]
     }
 
     private func allowedKindsForHot() -> [MappingKind] {
-        [.combo, .command, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .none]
+        [.combo, .command, .insertText, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .none]
     }
 
     private func kind(for action: MappingAction, input: ControlInput) -> MappingKind {
@@ -1303,6 +1309,8 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return allowedKinds(for: input).contains(.notificationBrowser) ? .notificationBrowser : .none
         case .command:
             return allowedKinds(for: input).contains(.command) ? .command : .none
+        case .insertText:
+            return allowedKinds(for: input).contains(.insertText) ? .insertText : .none
         case .scrollY:
             return .scrollY
         case .none:
@@ -1326,6 +1334,8 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return .none
         case .command:
             return .command
+        case .insertText:
+            return .insertText
         case .none:
             return .none
         }
@@ -1347,6 +1357,8 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return .none
         case .command:
             return .command
+        case .insertText:
+            return .insertText
         case .none:
             return .none
         }
@@ -1370,6 +1382,12 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             setCommandControlsEnabled(false, controls: controls)
         case .command(let command):
             controls.commandField.stringValue = command
+            setCommandPlaceholder(for: .command, field: controls.commandField)
+            setComboControlsEnabled(false, controls: controls)
+            setCommandControlsEnabled(true, controls: controls)
+        case .insertText(let text):
+            controls.commandField.stringValue = text
+            setCommandPlaceholder(for: .insertText, field: controls.commandField)
             setComboControlsEnabled(false, controls: controls)
             setCommandControlsEnabled(true, controls: controls)
         case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .hotCommandsMenu, .notificationBrowser:
@@ -1402,6 +1420,12 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             setCommandControlsEnabled(false, controls: controls)
         case .command(let command):
             controls.commandField.stringValue = command
+            setCommandPlaceholder(for: .command, field: controls.commandField)
+            setComboControlsEnabled(false, controls: controls)
+            setCommandControlsEnabled(true, controls: controls)
+        case .insertText(let text):
+            controls.commandField.stringValue = text
+            setCommandPlaceholder(for: .insertText, field: controls.commandField)
             setComboControlsEnabled(false, controls: controls)
             setCommandControlsEnabled(true, controls: controls)
         case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled:
@@ -1431,6 +1455,12 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             setCommandControlsEnabled(false, commandField: controls.commandField, commandStack: controls.commandStack)
         case .command(let command):
             controls.commandField.stringValue = command
+            setCommandPlaceholder(for: .command, field: controls.commandField)
+            setComboControlsEnabled(false, keyField: controls.keyField, modifierButtons: controls.modifierButtons, comboStack: controls.comboStack)
+            setCommandControlsEnabled(true, commandField: controls.commandField, commandStack: controls.commandStack)
+        case .insertText(let text):
+            controls.commandField.stringValue = text
+            setCommandPlaceholder(for: .insertText, field: controls.commandField)
             setComboControlsEnabled(false, keyField: controls.keyField, modifierButtons: controls.modifierButtons, comboStack: controls.comboStack)
             setCommandControlsEnabled(true, commandField: controls.commandField, commandStack: controls.commandStack)
         case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled:
@@ -1456,6 +1486,15 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         controls.commandField.isEnabled = enabled
         controls.commandField.alphaValue = enabled ? 1.0 : 0.4
         controls.commandStack.isHidden = !enabled
+    }
+
+    private func setCommandPlaceholder(for kind: MappingKind, field: NSTextField) {
+        switch kind {
+        case .insertText:
+            field.placeholderString = "Text to insert"
+        default:
+            field.placeholderString = "Shell command"
+        }
     }
 
     private func setComboControlsEnabled(_ enabled: Bool, keyField: NSTextField, modifierButtons: [KeyModifier: NSButton], comboStack: NSStackView) {
@@ -1507,6 +1546,10 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             let command = controls.commandField.stringValue
             applyAction(.command(command), to: controls, input: input)
             pendingActions[input] = .command(command)
+        case .insertText:
+            let text = controls.commandField.stringValue
+            applyAction(.insertText(text), to: controls, input: input)
+            pendingActions[input] = .insertText(text)
         case .scrollY:
             applyAction(.scrollY, to: controls, input: input)
             pendingActions[input] = .scrollY
@@ -1541,6 +1584,10 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             let command = controls.commandField.stringValue
             applyRadialAction(.command(command), to: controls)
             radialPendingActions[selectedRadialDirection] = .command(command)
+        case .insertText:
+            let text = controls.commandField.stringValue
+            applyRadialAction(.insertText(text), to: controls)
+            radialPendingActions[selectedRadialDirection] = .insertText(text)
         case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY:
             applyRadialAction(.none, to: controls)
             radialPendingActions[selectedRadialDirection] = MappingAction.none
@@ -1577,6 +1624,10 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             let command = controls.commandField.stringValue
             applyHotAction(.command(command), to: controls)
             hotPendingItems[index].action = .command(command)
+        case .insertText:
+            let text = controls.commandField.stringValue
+            applyHotAction(.insertText(text), to: controls)
+            hotPendingItems[index].action = .insertText(text)
         case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY:
             applyHotAction(.none, to: controls)
             hotPendingItems[index].action = .none
@@ -1688,9 +1739,11 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
 
     private func updateCommandFromControls(for input: ControlInput) {
         guard let controls = rowControls[input] else { return }
-        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .command else { return }
-        let command = controls.commandField.stringValue
-        pendingActions[input] = .command(command)
+        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String,
+              let kind = MappingKind(rawValue: rawKind),
+              kind == .command || kind == .insertText else { return }
+        let text = controls.commandField.stringValue
+        pendingActions[input] = kind == .insertText ? .insertText(text) : .command(text)
         updateSaveState()
     }
 
@@ -1711,9 +1764,11 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
 
     private func updateCommandFromControls(for direction: RadialDirection) {
         guard let controls = radialEditorControls else { return }
-        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String, MappingKind(rawValue: rawKind) == .command else { return }
-        let command = controls.commandField.stringValue
-        radialPendingActions[direction] = .command(command)
+        guard let rawKind = controls.actionPopup.selectedItem?.representedObject as? String,
+              let kind = MappingKind(rawValue: rawKind),
+              kind == .command || kind == .insertText else { return }
+        let text = controls.commandField.stringValue
+        radialPendingActions[direction] = kind == .insertText ? .insertText(text) : .command(text)
         updateSaveState()
         refreshRadialPreview()
     }

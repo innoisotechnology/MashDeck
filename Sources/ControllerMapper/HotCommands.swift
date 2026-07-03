@@ -66,6 +66,7 @@ final class HotCommandController {
     private let deadzone: CGFloat = 0.35
     private let maxVisibleRows = 8
     private let axisCooldown: CFTimeInterval = 0.18
+    private let focusRestoreDelay: TimeInterval = 0.12
     private var defaultsObserver: Any?
     private var lastAxisStep: CFTimeInterval = 0
     private var lastAxisDirection: Int = 0
@@ -115,11 +116,12 @@ final class HotCommandController {
             stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -MashDeckDesign.Spacing.lg)
         ])
 
-        let panel = HotCommandPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 360), styleMask: [.borderless], backing: .buffered, defer: false)
+        let panel = HotCommandPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 360), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
+        panel.hidesOnDeactivate = false
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenAuxiliary]
         panel.ignoresMouseEvents = true
@@ -162,8 +164,7 @@ final class HotCommandController {
             self.previousApp = NSWorkspace.shared.frontmostApplication
             self.updateList()
             self.centerWindow()
-            NSApp.activate(ignoringOtherApps: true)
-            self.window.makeKeyAndOrderFront(nil)
+            self.window.orderFrontRegardless()
             self.listView.animateIn()
         }
     }
@@ -178,17 +179,35 @@ final class HotCommandController {
     }
 
     func cancel() {
-        hide()
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.cancel()
+            }
+            return
+        }
+        closeImmediately()
+        restorePreviousFocus()
     }
 
     func confirmSelection() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.confirmSelection()
+            }
+            return
+        }
         guard !items.isEmpty else {
-            hide()
+            closeImmediately()
+            restorePreviousFocus()
             return
         }
         let item = items[selectedIndex]
-        onActionSelected?(item, selectedIndex)
-        hide()
+        let index = selectedIndex
+        closeImmediately()
+        restorePreviousFocus()
+        DispatchQueue.main.asyncAfter(deadline: .now() + focusRestoreDelay) { [weak self] in
+            self?.onActionSelected?(item, index)
+        }
     }
 
     func restorePreviousFocus() {
@@ -262,15 +281,19 @@ final class HotCommandController {
         let origin = NSPoint(x: screenFrame.midX - size.width / 2, y: screenFrame.midY - size.height / 2)
         window.setFrameOrigin(origin)
     }
+
+    private func closeImmediately() {
+        window.orderOut(nil)
+    }
 }
 
 final class HotCommandPanel: NSPanel {
     override var canBecomeKey: Bool {
-        true
+        false
     }
 
     override var canBecomeMain: Bool {
-        true
+        false
     }
 }
 

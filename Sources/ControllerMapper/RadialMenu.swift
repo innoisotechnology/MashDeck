@@ -216,6 +216,7 @@ final class RadialMenuController {
     private let window: RadialMenuPanel
     private let menuView: RadialMenuView
     private let deadzone: CGFloat = 0.35
+    private let focusRestoreDelay: TimeInterval = 0.12
     private var previousApp: NSRunningApplication?
     private var defaultsObserver: Any?
     private var selectedDirection: RadialDirection? {
@@ -231,11 +232,12 @@ final class RadialMenuController {
         self.menuView = RadialMenuView(frame: .zero)
 
         let contentRect = NSRect(x: 0, y: 0, width: 420, height: 420)
-        let panel = RadialMenuPanel(contentRect: contentRect, styleMask: [.borderless], backing: .buffered, defer: false)
+        let panel = RadialMenuPanel(contentRect: contentRect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
+        panel.hidesOnDeactivate = false
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenAuxiliary]
         panel.ignoresMouseEvents = true
@@ -271,8 +273,7 @@ final class RadialMenuController {
             self.selectedDirection = nil
             self.previousApp = NSWorkspace.shared.frontmostApplication
             self.centerWindow()
-            NSApp.activate(ignoringOtherApps: true)
-            self.window.makeKeyAndOrderFront(nil)
+            self.window.orderFrontRegardless()
             self.menuView.animateIn()
         }
     }
@@ -302,14 +303,30 @@ final class RadialMenuController {
     }
 
     func confirmSelection() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.confirmSelection()
+            }
+            return
+        }
         guard let direction = selectedDirection else { return }
         let action = store.action(for: direction)
-        onActionSelected?(action, direction)
-        hide()
+        closeImmediately()
+        restorePreviousFocus()
+        DispatchQueue.main.asyncAfter(deadline: .now() + focusRestoreDelay) { [weak self] in
+            self?.onActionSelected?(action, direction)
+        }
     }
 
     func cancel() {
-        hide()
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.cancel()
+            }
+            return
+        }
+        closeImmediately()
+        restorePreviousFocus()
     }
 
     func restorePreviousFocus() {
@@ -324,6 +341,11 @@ final class RadialMenuController {
         menuView.slots = store.slots()
     }
 
+    private func closeImmediately() {
+        window.orderOut(nil)
+        selectedDirection = nil
+    }
+
     private func centerWindow() {
         guard let screen = NSScreen.main else { return }
         let screenFrame = screen.visibleFrame
@@ -335,11 +357,11 @@ final class RadialMenuController {
 
 final class RadialMenuPanel: NSPanel {
     override var canBecomeKey: Bool {
-        true
+        false
     }
 
     override var canBecomeMain: Bool {
-        true
+        false
     }
 }
 

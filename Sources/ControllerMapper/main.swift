@@ -155,7 +155,8 @@ final class ControllerMapper {
         }
 
         gamepad.leftThumbstick.valueChangedHandler = { [weak self] _, x, y in
-            self?.handleLeftStickInput(x: x, y: y)
+            guard let self, self.isControllerOverlayVisible else { return }
+            self.handleLeftStickInput(x: x, y: y)
         }
 
         gamepad.buttonY.valueChangedHandler = { [weak self] _, value, pressed in
@@ -261,8 +262,8 @@ final class ControllerMapper {
         let leftStickX = gamepad.leftThumbstick.xAxis.value
         let leftStickY = gamepad.leftThumbstick.yAxis.value
 
-        if config.debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || l3Pressed || r3Pressed || aPressed || bPressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed || dpadState.leftPressed || dpadState.rightPressed || abs(rightStickY) > scrollDeadzone) {
-            AppLog.shared.log("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) L3=\(l3Pressed) R3=\(r3Pressed) A=\(aPressed) B=\(bPressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed) DpadLeft=\(dpadState.leftPressed) DpadRight=\(dpadState.rightPressed) RightY=\(rightStickY)", level: .debug)
+        if config.debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || l3Pressed || r3Pressed || aPressed || bPressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed || dpadState.leftPressed || dpadState.rightPressed || abs(rightStickY) > scrollDeadzone || abs(leftStickY) > scrollDeadzone) {
+            AppLog.shared.log("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) L3=\(l3Pressed) R3=\(r3Pressed) A=\(aPressed) B=\(bPressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed) DpadLeft=\(dpadState.leftPressed) DpadRight=\(dpadState.rightPressed) LeftY=\(leftStickY) RightY=\(rightStickY)", level: .debug)
         }
 
         handleTrigger(value: leftValue, isLeft: true)
@@ -618,13 +619,7 @@ final class ControllerMapper {
             hotCommandController.updateAxis(y: CGFloat(value))
             return
         }
-        guard shouldHandleInput(.rightStickY) else { return }
-        guard mappingStore.action(for: .rightStickY) == .scrollY else { return }
-        if abs(value) < scrollDeadzone { return }
-        let scaled = Int32(value * Float(scrollMaxStep))
-        if scaled != 0 {
-            sendScroll(deltaY: scaled)
-        }
+        handleStickScroll(input: .rightStickY, value: value)
     }
 
     private func handleLeftStickInput(x: Float, y: Float) {
@@ -636,8 +631,25 @@ final class ControllerMapper {
             hotCommandController.updateAxis(y: CGFloat(y))
             return
         }
-        guard radialMenuController.isVisible else { return }
-        radialMenuController.updateDirection(x: CGFloat(x), y: CGFloat(y))
+        if radialMenuController.isVisible {
+            radialMenuController.updateDirection(x: CGFloat(x), y: CGFloat(y))
+            return
+        }
+        handleStickScroll(input: .leftStickY, value: y)
+    }
+
+    private var isControllerOverlayVisible: Bool {
+        notificationBrowserController.isVisible || hotCommandController.isVisible || radialMenuController.isVisible
+    }
+
+    private func handleStickScroll(input: ControlInput, value: Float) {
+        guard shouldHandleInput(input) else { return }
+        guard mappingStore.action(for: input) == .scrollY else { return }
+        if abs(value) < scrollDeadzone { return }
+        let scaled = Int32(value * Float(scrollMaxStep))
+        if scaled != 0 {
+            sendScroll(deltaY: scaled)
+        }
     }
 
     private func handleDpadFromGamepad() {
@@ -748,7 +760,6 @@ final class ControllerMapper {
         if config.debug {
             AppLog.shared.log("Radial: \(direction.label) -> \(action.label)", level: .debug)
         }
-        radialMenuController.restorePreviousFocus()
         executeAction(action, label: "Radial \(direction.label)", diagnosticKey: direction.label, value: 1.0)
     }
 
@@ -757,7 +768,6 @@ final class ControllerMapper {
         if config.debug {
             AppLog.shared.log("Hot: \(label) -> \(item.action.label)", level: .debug)
         }
-        hotCommandController.restorePreviousFocus()
         executeAction(item.action, label: "Hot \(label)", diagnosticKey: "Hot\(index + 1)", value: 1.0)
     }
 
@@ -986,8 +996,88 @@ final class ControllerMapper {
     }
 }
 
+private func runRadialFocusTest(delegateHolder: inout AnyObject?) -> Never {
+    final class RadialFocusTestDelegate: NSObject, NSApplicationDelegate {
+        private let controller = RadialMenuController(store: RadialMenuStore())
+
+        func applicationDidFinishLaunching(_ notification: Notification) {
+            let before = NSWorkspace.shared.frontmostApplication
+            controller.show()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+                let during = NSWorkspace.shared.frontmostApplication
+                controller.cancel()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    let after = NSWorkspace.shared.frontmostApplication
+                    let beforeID = Self.appIdentifier(before)
+                    let duringID = Self.appIdentifier(during)
+                    let afterID = Self.appIdentifier(after)
+                    let passed = beforeID == duringID && beforeID == afterID
+                    print("Radial focus test before=\(beforeID) during=\(duringID) after=\(afterID) result=\(passed ? "pass" : "fail")")
+                    fflush(stdout)
+                    exit(passed ? 0 : 2)
+                }
+            }
+        }
+
+        private static func appIdentifier(_ app: NSRunningApplication?) -> String {
+            app?.bundleIdentifier ?? app?.localizedName ?? "unknown"
+        }
+    }
+
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let delegate = RadialFocusTestDelegate()
+    delegateHolder = delegate
+    app.delegate = delegate
+    app.run()
+    fatalError("NSApplication.run returned unexpectedly")
+}
+
+private func runHotCommandFocusTest(delegateHolder: inout AnyObject?) -> Never {
+    final class HotCommandFocusTestDelegate: NSObject, NSApplicationDelegate {
+        private let controller = HotCommandController(store: HotCommandStore())
+
+        func applicationDidFinishLaunching(_ notification: Notification) {
+            let before = NSWorkspace.shared.frontmostApplication
+            controller.show()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+                let during = NSWorkspace.shared.frontmostApplication
+                controller.cancel()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    let after = NSWorkspace.shared.frontmostApplication
+                    let beforeID = Self.appIdentifier(before)
+                    let duringID = Self.appIdentifier(during)
+                    let afterID = Self.appIdentifier(after)
+                    let passed = beforeID == duringID && beforeID == afterID
+                    print("Hot commands focus test before=\(beforeID) during=\(duringID) after=\(afterID) result=\(passed ? "pass" : "fail")")
+                    fflush(stdout)
+                    exit(passed ? 0 : 2)
+                }
+            }
+        }
+
+        private static func appIdentifier(_ app: NSRunningApplication?) -> String {
+            app?.bundleIdentifier ?? app?.localizedName ?? "unknown"
+        }
+    }
+
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let delegate = HotCommandFocusTestDelegate()
+    delegateHolder = delegate
+    app.delegate = delegate
+    app.run()
+    fatalError("NSApplication.run returned unexpectedly")
+}
+
 let arguments = CommandLine.arguments
 var menuBarDelegate: AnyObject?
+if arguments.contains("--radial-focus-test") {
+    runRadialFocusTest(delegateHolder: &menuBarDelegate)
+}
+if arguments.contains("--hot-focus-test") {
+    runHotCommandFocusTest(delegateHolder: &menuBarDelegate)
+}
 if UpdateCLI.runIfRequested() {
     exit(0)
 }

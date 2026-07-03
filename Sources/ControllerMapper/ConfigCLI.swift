@@ -60,6 +60,12 @@ enum ConfigCLI {
             try handleReset(tail, defaults: defaults)
             defaults.synchronize()
             if shouldNotify { notifyConfigUpdated() }
+        case "profile":
+            try handleProfile(tail, defaults: defaults)
+            defaults.synchronize()
+            if shouldNotify { notifyConfigUpdated() }
+        case "profiles":
+            print(MappingProfile.allCases.map(\.listingLine).joined(separator: "\n"))
         case "notify":
             notifyConfigUpdated()
         case "help", "-h", "--help":
@@ -148,6 +154,16 @@ enum ConfigCLI {
         default:
             throw CLIError("Unknown reset target: \(target)")
         }
+    }
+
+    private static func handleProfile(_ args: [String], defaults: UserDefaults) throws {
+        guard let rawName = args.first else { throw CLIError("profile requires a name") }
+        guard let profile = MappingProfile.named(rawName) else {
+            let names = MappingProfile.allCases.map(\.rawValue).joined(separator: ", ")
+            throw CLIError("Unknown profile: \(rawName). Available profiles: \(names)")
+        }
+        profile.apply(defaults: defaults)
+        print("Applied \(profile.displayName) profile")
     }
 
     private static func exportPayload(defaults: UserDefaults) -> [String: Any] {
@@ -307,6 +323,7 @@ enum ConfigCLI {
         case "dpaddown": return .dpadDown
         case "dpadleft": return .dpadLeft
         case "dpadright": return .dpadRight
+        case "leftsticky": return .leftStickY
         case "rightsticky": return .rightStickY
         default: return nil
         }
@@ -362,12 +379,14 @@ enum ConfigCLI {
           controller-mapper config set radial <action|label|icon|color|image> <direction> <value> [--domain <bundleId>] [--no-notify]
           controller-mapper config set hot-commands <path|-> [--domain <bundleId>] [--no-notify]
           controller-mapper config reset <mappings|radial|hot-commands|all> [--domain <bundleId>] [--no-notify]
+          controller-mapper config profile <name> [--domain <bundleId>] [--no-notify]
+          controller-mapper config profiles
           controller-mapper config notify
 
         Notes:
           - Actions use storage tokens (e.g. "spaceLeft", "radialMenu", "combo:C-M:Tab", "command:BASE64", "text:BASE64").
           - Directions accept 0-7 or names like northEast/south-west.
-          - Inputs accept raw names like l2, r2, dpadUp, dpadLeft, rightStickY.
+          - Inputs accept raw names like l2, r2, dpadUp, dpadLeft, leftStickY, rightStickY.
         """
         print(usage)
     }

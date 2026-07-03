@@ -20,6 +20,48 @@ Menu bar macOS tool that maps a controller to keyboard shortcuts and system acti
 
 Mappings are configurable from the menu bar: "Configure Mappings..."
 
+## Off-the-Shelf Profiles
+
+MashDeck includes built-in profiles that can be applied from the menu bar app
+under "Profiles" or from the CLI:
+
+```sh
+controller-mapper config profiles
+controller-mapper config profile codex
+```
+
+### Codex
+
+The Codex profile maps a controller to the default Codex desktop shortcuts:
+
+Direct controller mappings:
+
+- A -> Cmd + K (command menu)
+- B -> Cmd + B (toggle sidebar)
+- X -> Cmd + J (toggle terminal)
+- Y -> F20 (dictation)
+- L2 / R2 -> Cmd + [ / Cmd + ] (navigate back/forward)
+- L1 / R1 -> Cmd + Shift + [ / Cmd + Shift + ] (previous/next thread)
+- L3 -> Radial Menu
+- R3 -> None
+- Start -> Return (submit/send)
+- Select -> Hot Commands menu with the full Codex shortcut set
+- Dpad Up / Down -> Cmd + G / Cmd + F (search threads / find in thread)
+- Dpad Left -> Cmd + Option + B (toggle diff panel)
+- Dpad Right -> Ctrl + L (clear terminal)
+- Left Stick Y / Right Stick Y -> Scroll
+
+Radial menu slots:
+
+- North -> Cmd + K (command menu)
+- North East -> Cmd + N (new thread)
+- East -> Cmd + G (search threads)
+- South East -> Cmd + F (find in thread)
+- South -> Cmd + J (toggle terminal)
+- South West -> Cmd + Option + B (toggle diff panel)
+- West -> Cmd + B (toggle sidebar)
+- North West -> F20 (dictation)
+
 ## Radial Menu (Eight Directions)
 
 Assign the "Radial Menu" action to any controller input to open the 8-way radial menu.

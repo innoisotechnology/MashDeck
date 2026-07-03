@@ -90,6 +90,7 @@ final class MappingStore {
             .dpadDown: .combo(KeyCombo(key: "Arrow Down", modifiers: [])),
             .dpadLeft: .combo(KeyCombo(key: "Arrow Left", modifiers: [])),
             .dpadRight: .combo(KeyCombo(key: "Arrow Right", modifiers: [])),
+            .leftStickY: .none,
             .rightStickY: .scrollY
         ]
     }

@@ -17,6 +17,7 @@ enum ControlInput: String, CaseIterable {
     case dpadDown
     case dpadLeft
     case dpadRight
+    case leftStickY
     case rightStickY
 
     var label: String {
@@ -37,6 +38,7 @@ enum ControlInput: String, CaseIterable {
         case .dpadDown: return "Dpad Down"
         case .dpadLeft: return "Dpad Left"
         case .dpadRight: return "Dpad Right"
+        case .leftStickY: return "Left Stick Y"
         case .rightStickY: return "Right Stick Y"
         }
     }

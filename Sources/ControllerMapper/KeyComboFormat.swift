@@ -156,7 +156,7 @@ struct KeyCombo: Equatable {
         let normalized = normalizeKey(raw)
         if normalized.count == 1 {
             let scalar = normalized.unicodeScalars.first
-            if let scalar, CharacterSet.uppercaseLetters.contains(scalar) || CharacterSet.decimalDigits.contains(scalar) {
+            if let scalar, CharacterSet.uppercaseLetters.contains(scalar) || CharacterSet.decimalDigits.contains(scalar) || punctuationKeys.contains(normalized) {
                 return true
             }
         }
@@ -243,6 +243,10 @@ struct KeyCombo: Equatable {
         "down": "Arrow Down",
         "left": "Arrow Left",
         "right": "Arrow Right"
+    ]
+
+    private static let punctuationKeys: Set<String> = [
+        "=", "-", "[", "]", ",", ".", "/", ";", "'"
     ]
 
     private static let namedKeyValues: Set<String> = Set(namedKeyMap.values)

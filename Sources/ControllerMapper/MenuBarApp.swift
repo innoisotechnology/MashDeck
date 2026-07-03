@@ -12,6 +12,7 @@ final class MenuBarApp: NSObject {
     private var tintedMenuBarImage: NSImage?
     private var lastTintColor: NSColor?
     private var mappingItems: [ControlInput: NSMenuItem] = [:]
+    private var profileItems: [MappingProfile: NSMenuItem] = [:]
 
     private var isEnabled: Bool = true
     private var hasStartedMapper = false
@@ -63,6 +64,18 @@ final class MenuBarApp: NSObject {
         configItem.target = self
         menu.addItem(configItem)
 
+        let profilesItem = NSMenuItem(title: "Profiles", action: nil, keyEquivalent: "")
+        let profilesMenu = NSMenu()
+        for profile in MappingProfile.allCases {
+            let item = NSMenuItem(title: profile.displayName, action: #selector(applyProfile(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = profile.rawValue
+            profilesMenu.addItem(item)
+            profileItems[profile] = item
+        }
+        profilesItem.submenu = profilesMenu
+        menu.addItem(profilesItem)
+
         let updateItem = NSMenuItem(title: "Check for Updates...", action: #selector(checkForUpdates), keyEquivalent: "")
         updateItem.target = self
         menu.addItem(updateItem)
@@ -97,6 +110,7 @@ final class MenuBarApp: NSObject {
 
         mappingStore.onChange = { [weak self] in
             self?.refreshMappingsMenu()
+            self?.refreshProfilesMenu()
         }
         defaultsObserver = DistributedNotificationCenter.default().addObserver(
             forName: ConfigCLI.notificationName,
@@ -121,6 +135,7 @@ final class MenuBarApp: NSObject {
 
         updateStatusLine()
         refreshMappingsMenu()
+        refreshProfilesMenu()
     }
 
     func start() {
@@ -260,6 +275,18 @@ final class MenuBarApp: NSObject {
         showPermissionsWindow()
     }
 
+    @objc private func applyProfile(_ sender: NSMenuItem) {
+        guard let rawValue = sender.representedObject as? String,
+              let profile = MappingProfile(rawValue: rawValue) else {
+            return
+        }
+        profile.apply(defaults: .standard)
+        UserDefaults.standard.synchronize()
+        mappingStore.notifyExternalChange()
+        DistributedNotificationCenter.default().post(name: ConfigCLI.notificationName, object: nil, userInfo: nil)
+        AppLog.shared.log("Applied \(profile.displayName) profile", level: .info)
+    }
+
     @objc private func openMappingsWindow() {
         if mappingsWindow == nil {
             mappingsWindow = MappingsWindowController(store: mappingStore)
@@ -309,6 +336,13 @@ final class MenuBarApp: NSObject {
             guard let item = mappingItems[input] else { continue }
             let action = mappingStore.action(for: input)
             item.title = "\(input.label): \(action.label)"
+        }
+    }
+
+    private func refreshProfilesMenu() {
+        let currentProfile = MappingProfile.current(defaults: .standard)
+        for (profile, item) in profileItems {
+            item.state = profile == currentProfile ? .on : .off
         }
     }
 

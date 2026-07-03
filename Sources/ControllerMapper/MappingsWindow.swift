@@ -43,12 +43,19 @@ final class MappingsWindowController: NSWindowController {
 }
 
 final class MappingsTabViewController: NSViewController {
+    enum ScrollBehavior {
+        case outer
+        case locked
+    }
+
     private let stack: NSStackView
     private let scrollView: NSScrollView
+    private let scrollBehavior: ScrollBehavior
 
-    init(title: String, stack: NSStackView) {
+    init(title: String, stack: NSStackView, scrollBehavior: ScrollBehavior = .outer) {
         self.stack = stack
         self.scrollView = NSScrollView()
+        self.scrollBehavior = scrollBehavior
         super.init(nibName: nil, bundle: nil)
         self.title = title
     }
@@ -74,7 +81,7 @@ final class MappingsTabViewController: NSViewController {
         super.viewDidLayout()
         let contentSize = scrollView.contentSize
         let fittingHeight = stack.fittingSize.height
-        let height = max(contentSize.height, fittingHeight)
+        let height = scrollBehavior == .outer ? max(contentSize.height, fittingHeight) : contentSize.height
         let width = max(contentSize.width, scrollView.bounds.width)
         stack.frame = NSRect(x: 0, y: 0, width: width, height: height)
     }
@@ -459,6 +466,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     private var radialPreview: RadialConfigPreview?
     private var selectedRadialDirection: RadialDirection = .north
     private weak var hotListStack: NSStackView?
+    private weak var hotListScrollView: NSScrollView?
     private var hotRowControls: [HotRowControls] = []
     private var hotActionPopupMap: [NSPopUpButton: Int] = [:]
     private var hotKeyFieldMap: [NSTextField: Int] = [:]
@@ -551,7 +559,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         // Hot commands tab
         let hotStack = buildHotCommandsTab()
         self.hotStack = hotStack
-        let hotViewController = MappingsTabViewController(title: "Hot Commands", stack: hotStack)
+        let hotViewController = MappingsTabViewController(title: "Hot Commands", stack: hotStack, scrollBehavior: .locked)
         tabViewController.addChild(hotViewController)
 
         // Footer
@@ -592,6 +600,11 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
 
         selectRadialDirection(selectedRadialDirection)
         refreshRadialPreview()
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        updateHotCommandsScrollLayout()
     }
 
     private func buildHeader() -> NSView {
@@ -707,22 +720,18 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         listStack.orientation = .vertical
         listStack.spacing = MashDeckDesign.Spacing.md
         listStack.alignment = .leading
-        listStack.translatesAutoresizingMaskIntoConstraints = false
+        listStack.translatesAutoresizingMaskIntoConstraints = true
         self.hotListStack = listStack
 
         let scrollView = NSScrollView()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        scrollView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         scrollView.drawsBackground = false
         scrollView.documentView = listStack
-
-        NSLayoutConstraint.activate([
-            listStack.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
-            listStack.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
-            listStack.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
-            listStack.bottomAnchor.constraint(equalTo: scrollView.contentView.bottomAnchor),
-            listStack.widthAnchor.constraint(equalTo: scrollView.widthAnchor)
-        ])
+        self.hotListScrollView = scrollView
 
         stack.addArrangedSubview(headerStack)
         stack.addArrangedSubview(scrollView)
@@ -858,6 +867,17 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             hotRowControls.append(controls)
             hotListStack.addArrangedSubview(controls.container)
         }
+
+        updateHotCommandsScrollLayout()
+    }
+
+    private func updateHotCommandsScrollLayout() {
+        guard let hotListScrollView, let hotListStack else { return }
+        hotListStack.layoutSubtreeIfNeeded()
+        let contentSize = hotListScrollView.contentSize
+        let fittingHeight = hotListStack.fittingSize.height
+        let height = max(contentSize.height, fittingHeight)
+        hotListStack.frame = NSRect(x: 0, y: 0, width: contentSize.width, height: height)
     }
 
     private func makeHotCommandRow(for item: HotCommandItem, index: Int) -> HotRowControls {
@@ -1275,7 +1295,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
     }
 
     private func allowedKinds(for input: ControlInput) -> [MappingKind] {
-        if input == .rightStickY {
+        if input == .leftStickY || input == .rightStickY {
             return [.scrollY, .none]
         }
         return [.combo, .command, .insertText, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .hotCommandsMenu, .notificationBrowser, .none]

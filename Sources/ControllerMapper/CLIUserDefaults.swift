@@ -4,7 +4,8 @@ enum CLIUserDefaults {
     static func open(domain: String) throws -> UserDefaults {
         let bundleId = Bundle.main.bundleIdentifier
             ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String
-        if let bundleId, domain == bundleId {
+        let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
+        if isAppBundle, let bundleId, domain == bundleId {
             return .standard
         }
         if let defaults = UserDefaults(suiteName: domain) {

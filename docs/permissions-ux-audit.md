@@ -38,7 +38,7 @@ Make permission onboarding and recovery resilient against macOS TCC inconsistenc
 ### 2) Recovery / Reset Workflow
 - Add a “Reset Permissions” help panel with both paths:
   - GUI steps: disable → remove → restart → relaunch.
-  - Terminal path: `tccutil reset Accessibility com.innoiso.mashdeck` + `tccutil reset InputMonitoring com.innoiso.mashdeck`
+  - Terminal path: `tccutil reset Accessibility com.innoiso.mashdeck` + `tccutil reset ListenEvent com.innoiso.mashdeck`
 - Include a “Restart app after granting permissions” hint.
 
 ### 3) Live State Feedback
@@ -59,6 +59,8 @@ Make permission onboarding and recovery resilient against macOS TCC inconsistenc
 - Users can recover from “permissions enabled but app thinks they aren’t” without re-installing.
 - The app provides explicit reset instructions that match known working patterns.
 - Permission status updates after returning from System Settings without a full restart.
+- Installed and release builds use a stable certificate-backed designated requirement so grants survive rebuilds and updates.
+- Diagnostics identify the exact bundle path, bundle identifier, and signing identity being checked.
 
 ## Sources Reviewed
 - Karabiner-Elements required settings documentation

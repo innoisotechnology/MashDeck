@@ -63,12 +63,12 @@ final class PermissionsWindowController: NSWindowController {
         let axEnabled = Permissions.accessibilityEnabled()
         let imEnabled = Permissions.inputMonitoringEnabled()
 
-        accessibilityStatus.stringValue = axEnabled ? "Enabled" : "Not enabled"
+        accessibilityStatus.stringValue = axEnabled ? "Authorized for this build" : "This build is not authorized"
         accessibilityStatus.textColor = axEnabled ? MashDeckDesign.Colors.success : MashDeckDesign.Colors.textSecondary
         accessibilityIndicator.status = axEnabled ? .success : .error
         accessibilityIndicator.isPulsing = !axEnabled
 
-        inputMonitoringStatus.stringValue = imEnabled ? "Enabled" : "Not enabled"
+        inputMonitoringStatus.stringValue = imEnabled ? "Authorized for this build" : "This build is not authorized"
         inputMonitoringStatus.textColor = imEnabled ? MashDeckDesign.Colors.success : MashDeckDesign.Colors.textSecondary
         inputMonitoringIndicator.status = imEnabled ? .success : .error
         inputMonitoringIndicator.isPulsing = !imEnabled
@@ -159,9 +159,18 @@ final class PermissionsWindowController: NSWindowController {
         subtitleLabel.textColor = MashDeckDesign.Colors.textSecondary
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        let identityLabel = NSTextField(labelWithString: Permissions.currentBuildSummary)
+        identityLabel.font = MashDeckDesign.Typography.caption(size: 10)
+        identityLabel.textColor = Permissions.hasStableSigningIdentity
+            ? MashDeckDesign.Colors.textMuted
+            : .systemOrange
+        identityLabel.lineBreakMode = .byTruncatingMiddle
+        identityLabel.translatesAutoresizingMaskIntoConstraints = false
+
         header.addSubview(iconLabel)
         header.addSubview(titleLabel)
         header.addSubview(subtitleLabel)
+        header.addSubview(identityLabel)
 
         NSLayoutConstraint.activate([
             iconLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: MashDeckDesign.Spacing.xl),
@@ -171,7 +180,11 @@ final class PermissionsWindowController: NSWindowController {
             titleLabel.topAnchor.constraint(equalTo: header.topAnchor, constant: MashDeckDesign.Spacing.xxxl),
 
             subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: MashDeckDesign.Spacing.xs)
+            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: MashDeckDesign.Spacing.xs),
+
+            identityLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            identityLabel.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -MashDeckDesign.Spacing.xl),
+            identityLabel.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: MashDeckDesign.Spacing.xs)
         ])
 
         return header
@@ -333,12 +346,15 @@ final class PermissionsWindowController: NSWindowController {
 
     @objc private func showResetHelp() {
         let bundleId = Bundle.main.bundleIdentifier ?? "com.innoiso.mashdeck"
+        let legacyBundleId = "com.innoiso.controller-mapper"
         let command = "tccutil reset Accessibility \(bundleId)\\n" +
-                      "tccutil reset ListenEvent \(bundleId)"
+                      "tccutil reset ListenEvent \(bundleId)\\n" +
+                      "tccutil reset Accessibility \(legacyBundleId)\\n" +
+                      "tccutil reset ListenEvent \(legacyBundleId)"
         let steps = """
 1) Quit MashDeck.
 2) System Settings \u{2192} Privacy & Security \u{2192} Accessibility / Input Monitoring.
-3) Remove MashDeck from both lists.
+3) Remove every stale MashDeck row from both lists.
 4) Relaunch MashDeck and re-enable permissions.
 5) If it still fails, run:
 

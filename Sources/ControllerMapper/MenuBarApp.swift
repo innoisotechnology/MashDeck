@@ -414,9 +414,13 @@ final class MenuBarApp: NSObject {
 MashDeck Diagnostics
 App Version: \(version) (\(build))
 Bundle ID: \(bundleId)
+Executable: \(Permissions.executablePath)
+Signing Identity: \(Permissions.signingIdentity)
+Stable Signing: \(Permissions.hasStableSigningIdentity ? "yes" : "no")
 Permissions: \(permissionsState)
 Accessibility: \(Permissions.accessibilityEnabled() ? "enabled" : "not enabled")
 Input Monitoring: \(Permissions.inputMonitoringEnabled() ? "enabled" : "not enabled")
+HID Devices: \(mapper.hidStatusSummary)
 Controller(s): \(controllerLine)
 Mapper State: \(enabledState)
 """

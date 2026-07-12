@@ -1,6 +1,28 @@
 import ApplicationServices
+import Foundation
 
 enum Permissions {
+    static var bundleIdentifier: String {
+        Bundle.main.bundleIdentifier ?? "unknown"
+    }
+
+    static var executablePath: String {
+        Bundle.main.executableURL?.path ?? CommandLine.arguments.first ?? "unknown"
+    }
+
+    static var signingIdentity: String {
+        Bundle.main.object(forInfoDictionaryKey: "MashDeckSigningIdentity") as? String ?? "unknown"
+    }
+
+    static var hasStableSigningIdentity: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "MashDeckSigningStable") as? Bool ?? false
+    }
+
+    static var currentBuildSummary: String {
+        let signingMode = hasStableSigningIdentity ? "stable signature" : "ad-hoc signature"
+        return "\(bundleIdentifier) • \(signingIdentity) • \(signingMode)"
+    }
+
     static func accessibilityEnabled() -> Bool {
         AXIsProcessTrusted()
     }

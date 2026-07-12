@@ -15,6 +15,34 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Import Developer ID signing certificate
+        env:
+          MASHDECK_CERTIFICATE_P12: ${{ secrets.MASHDECK_CERTIFICATE_P12 }}
+          MASHDECK_CERTIFICATE_PASSWORD: ${{ secrets.MASHDECK_CERTIFICATE_PASSWORD }}
+          MASHDECK_KEYCHAIN_PASSWORD: ${{ secrets.MASHDECK_KEYCHAIN_PASSWORD }}
+        run: |
+          if [[ -z "$MASHDECK_CERTIFICATE_P12" || -z "$MASHDECK_CERTIFICATE_PASSWORD" || -z "$MASHDECK_KEYCHAIN_PASSWORD" ]]; then
+            echo "::error::MashDeck release signing secrets are not configured."
+            exit 1
+          fi
+
+          certificate_path="$RUNNER_TEMP/mashdeck-signing.p12"
+          keychain_path="$RUNNER_TEMP/mashdeck-signing.keychain-db"
+          printf '%s' "$MASHDECK_CERTIFICATE_P12" | base64 -D > "$certificate_path"
+          security create-keychain -p "$MASHDECK_KEYCHAIN_PASSWORD" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$MASHDECK_KEYCHAIN_PASSWORD" "$keychain_path"
+          security import "$certificate_path" -P "$MASHDECK_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MASHDECK_KEYCHAIN_PASSWORD" "$keychain_path"
+          security list-keychains -d user -s "$keychain_path"
+
+          signing_identity="$(security find-identity -v -p codesigning "$keychain_path" | awk -F '"' '/Developer ID Application:/ { print $2; exit }')"
+          if [[ -z "$signing_identity" ]]; then
+            echo "::error::The imported certificate does not contain a Developer ID Application identity."
+            exit 1
+          fi
+          echo "MASHDECK_SIGNING_IDENTITY=$signing_identity" >> "$GITHUB_ENV"
+
       - name: Build release artifacts
         run: ./scripts/build-release.sh
 
@@ -24,3 +52,7 @@ jobs:
           files: |
             build/release/*.dmg
             build/release/*.zip
+
+      - name: Delete temporary signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/mashdeck-signing.keychain-db" || true

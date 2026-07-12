@@ -1,6 +1,6 @@
 import Foundation
 
-enum ControlInput: String, CaseIterable {
+enum ControlInput: String, CaseIterable, Codable {
     case a
     case b
     case l2

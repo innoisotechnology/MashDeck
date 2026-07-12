@@ -67,6 +67,32 @@ Radial menu slots:
 Assign the "Radial Menu" action to any controller input to open the 8-way radial menu.
 Use the left stick to select a direction, press A to confirm, and B to cancel.
 
+## INMO Touchpad HID Input
+
+MashDeck's generic HID mapper converts configured raw HID report bits into the
+same inputs used by game-controller mappings. Device definitions are JSON files
+loaded from:
+
+`~/Library/Application Support/MashDeck/HID Devices/`
+
+The active INMO Touchpad configuration matches VID 9354 / PID 33361. Its native
+pointer report is left untouched so the touchpad remains a normal macOS
+pointing device. Its physical controls feed the existing controller mapping
+profile:
+
+- Volume Down -> Previous Thread (Cmd+Shift+[)
+- Volume Up -> Next Thread (Cmd+Shift+])
+- Home/button 2 -> Start
+- Function + Camera (Power + Play/Pause HID reports) -> Y
+
+MashDeck reads the INMO raw HID reports and uses its existing Input Monitoring
+and Accessibility permissions to consume the corresponding volume, media,
+power, and secondary-click events while preserving the touch surface.
+
+The JSON format is documented by `docs/hid-device-config.schema.json`. Add or
+edit files in the HID Devices directory and restart MashDeck; no app rebuild is
+required. These local device definitions are not stored in the repository.
+
 ## Build and Run
 
 ```sh
@@ -80,9 +106,26 @@ To build the app bundle and install to /Applications:
 ./scripts/build-app.sh
 ```
 
+Installed builds must use a certificate-backed signing identity because macOS
+binds Accessibility and Input Monitoring grants to the app's designated code
+requirement. The build script automatically uses an available Apple Development
+or Developer ID Application identity and refuses to install with an ad-hoc
+CDHash-only signature.
+
 ## Release
 
 MashDeck publishes versioned macOS releases (DMG + ZIP) via GitHub Actions.
+
+Release artifacts require a `Developer ID Application` certificate. Configure
+these GitHub Actions secrets before tagging a release:
+
+- `MASHDECK_CERTIFICATE_P12`: base64-encoded Developer ID `.p12`
+- `MASHDECK_CERTIFICATE_PASSWORD`: password for that `.p12`
+- `MASHDECK_KEYCHAIN_PASSWORD`: temporary CI keychain password
+
+The workflow imports the certificate into an ephemeral keychain and the release
+build fails instead of publishing an ad-hoc app whose permissions would be lost
+after an update.
 
 1. Update `VERSION`.
 2. Create and push a tag (format `vX.Y.Z`), for example:

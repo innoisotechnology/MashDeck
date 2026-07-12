@@ -36,6 +36,12 @@ final class ControllerMapper {
     private let radialMenuController: RadialMenuController
     private let hotCommandController: HotCommandController
     private let notificationBrowserController: NotificationBrowserController
+    private lazy var hidConfigurationLoadResult = HIDDeviceConfigurationLoader.load()
+    private lazy var hidMappers = hidConfigurationLoadResult.configurations.map { configuration in
+        HIDDeviceMapper(configuration: configuration, debug: config.debug) { [weak self] input, pressed, value in
+            self?.handleHIDInput(input, pressed: pressed, value: value)
+        }
+    }
     private let diagnosticOrder: [String] = ["R2", "R1", "L2", "L1"]
     private var diagnosticIndex = 0
     private var pollTimer: Timer?
@@ -43,6 +49,16 @@ final class ControllerMapper {
     private var isEnabled = true
     private var lastIgnoredInput: ControlInput?
     private var lastIgnoredLogTime: Date?
+
+    var hidStatusSummary: String {
+        let deviceSummary = hidMappers.isEmpty
+            ? "none configured"
+            : hidMappers.map(\.statusSummary).joined(separator: "; ")
+        let errorSummary = hidConfigurationLoadResult.errors.isEmpty
+            ? ""
+            : "; \(hidConfigurationLoadResult.errors.count) configuration error(s)"
+        return "\(deviceSummary)\(errorSummary); directory \(hidConfigurationLoadResult.directoryURL.path)"
+    }
 
     init(config: ControllerConfig, mappingStore: MappingStore) {
         self.config = config
@@ -63,6 +79,16 @@ final class ControllerMapper {
     }
 
     func start() {
+        for error in hidConfigurationLoadResult.errors {
+            AppLog.shared.log("HID configuration error: \(error)", level: .warning)
+        }
+        if hidMappers.isEmpty {
+            AppLog.shared.log(
+                "No HID device configurations found in \(hidConfigurationLoadResult.directoryURL.path)",
+                level: .info
+            )
+        }
+        hidMappers.forEach { $0.start() }
         GCController.shouldMonitorBackgroundEvents = true
         NotificationCenter.default.addObserver(
             self,
@@ -207,6 +233,47 @@ final class ControllerMapper {
         }
         if config.diagnosticMode {
             AppLog.shared.log("Diagnostic: press \(diagnosticOrder[diagnosticIndex])", level: .info)
+        }
+    }
+
+    private func handleHIDInput(_ input: ControlInput, pressed: Bool, value: Float) {
+        switch input {
+        case .a:
+            handleButtonA(value: value, pressed: pressed)
+        case .b:
+            handleButtonB(value: value, pressed: pressed)
+        case .l2:
+            handleTrigger(value: value, isLeft: true)
+        case .r2:
+            handleTrigger(value: value, isLeft: false)
+        case .l1:
+            handleLeftShoulder(value: value, pressed: pressed)
+        case .r1:
+            handleRightShoulder(value: value, pressed: pressed)
+        case .l3:
+            handleLeftStickButton(value: value, pressed: pressed)
+        case .r3:
+            handleRightStickButton(value: value, pressed: pressed)
+        case .x:
+            handleAltTab(value: value, pressed: pressed)
+        case .y:
+            handleVoiceInput(value: value, pressed: pressed)
+        case .start:
+            handleStartButton(value: value, pressed: pressed)
+        case .select:
+            handleSelectButton(value: value, pressed: pressed)
+        case .dpadUp:
+            handleDpadUp(value: value, pressed: pressed)
+        case .dpadDown:
+            handleDpadDown(value: value, pressed: pressed)
+        case .dpadLeft:
+            handleDpadLeft(value: value, pressed: pressed)
+        case .dpadRight:
+            handleDpadRight(value: value, pressed: pressed)
+        case .leftStickY:
+            handleLeftStickInput(x: 0, y: value)
+        case .rightStickY:
+            handleRightStickScroll(value: value)
         }
     }
 
@@ -1072,6 +1139,7 @@ private func runHotCommandFocusTest(delegateHolder: inout AnyObject?) -> Never {
 
 let arguments = CommandLine.arguments
 var menuBarDelegate: AnyObject?
+var singleInstanceLock: SingleInstanceLock?
 if arguments.contains("--radial-focus-test") {
     runRadialFocusTest(delegateHolder: &menuBarDelegate)
 }
@@ -1090,6 +1158,15 @@ if RemoveHotCommandCLI.runIfRequested() {
 if ConfigCLI.runIfRequested() {
     exit(0)
 }
+
+singleInstanceLock = SingleInstanceLock()
+if singleInstanceLock == nil {
+    let runningApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.innoiso.mashdeck").first
+    runningApp?.activate(options: [.activateIgnoringOtherApps])
+    fputs("MashDeck is already running; refusing to start a second mapper.\n", stderr)
+    exit(0)
+}
+
 let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
 let useAppDefaults = isAppBundle && !arguments.contains("--no-app-defaults")
 let config = ControllerConfig.fromArguments(appDefaults: useAppDefaults)

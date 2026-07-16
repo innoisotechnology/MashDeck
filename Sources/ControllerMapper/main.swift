@@ -3,6 +3,41 @@ import GameController
 import ApplicationServices
 import AppKit
 
+private enum PointerSensitivity: String, CaseIterable {
+    case low
+    case normal
+    case fast
+    case turbo
+
+    static let defaultsKey = "mashdeck.pointerSensitivity"
+
+    static func current(defaults: UserDefaults = .standard) -> PointerSensitivity {
+        guard let rawValue = defaults.string(forKey: defaultsKey), let sensitivity = PointerSensitivity(rawValue: rawValue) else {
+            return .fast
+        }
+        return sensitivity
+    }
+
+    var displayName: String {
+        rawValue.capitalized
+    }
+
+    var maxStep: CGFloat {
+        switch self {
+        case .low: return 28
+        case .normal: return 42
+        case .fast: return 58
+        case .turbo: return 78
+        }
+    }
+
+    var next: PointerSensitivity {
+        let values = Self.allCases
+        guard let index = values.firstIndex(of: self) else { return .fast }
+        return values[(index + 1) % values.count]
+    }
+}
+
 final class ControllerMapper {
     private var controllers: [GCController] = []
     private var gamepads: [GCExtendedGamepad] = []
@@ -27,8 +62,14 @@ final class ControllerMapper {
     private var xPressed = false
     private let scrollDeadzone: Float = 0.2
     private let scrollMaxStep: Int32 = 30
+    private let pointerDeadzone: Float = 0.15
+    private var pointerSensitivity = PointerSensitivity.current()
     private let triggerPressThreshold: Float = 0.75
     private let triggerReleaseThreshold: Float = 0.45
+    private var leftTriggerMouseButton: CGMouseButton?
+    private var rightTriggerMouseButton: CGMouseButton?
+    private var primaryMouseButtonDown = false
+    private var secondaryMouseButtonDown = false
     private let config: ControllerConfig
     private let mappingStore: MappingStore
     private let yabaiPath: String?
@@ -181,8 +222,13 @@ final class ControllerMapper {
         }
 
         gamepad.leftThumbstick.valueChangedHandler = { [weak self] _, x, y in
-            guard let self, self.isControllerOverlayVisible else { return }
+            guard let self, !self.config.pollGamepad || self.isControllerOverlayVisible else { return }
             self.handleLeftStickInput(x: x, y: y)
+        }
+
+        gamepad.rightThumbstick.valueChangedHandler = { [weak self] _, x, y in
+            guard let self, !self.config.pollGamepad || self.isControllerOverlayVisible else { return }
+            self.handleRightStickInput(x: x, y: y)
         }
 
         gamepad.buttonY.valueChangedHandler = { [weak self] _, value, pressed in
@@ -325,12 +371,13 @@ final class ControllerMapper {
         let yValue = gamepad.buttonY.value
         let xPressed = gamepad.buttonX.isPressed
         let xValue = gamepad.buttonX.value
+        let rightStickX = gamepad.rightThumbstick.xAxis.value
         let rightStickY = gamepad.rightThumbstick.yAxis.value
         let leftStickX = gamepad.leftThumbstick.xAxis.value
         let leftStickY = gamepad.leftThumbstick.yAxis.value
 
-        if config.debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || l3Pressed || r3Pressed || aPressed || bPressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed || dpadState.leftPressed || dpadState.rightPressed || abs(rightStickY) > scrollDeadzone || abs(leftStickY) > scrollDeadzone) {
-            AppLog.shared.log("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) L3=\(l3Pressed) R3=\(r3Pressed) A=\(aPressed) B=\(bPressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed) DpadLeft=\(dpadState.leftPressed) DpadRight=\(dpadState.rightPressed) LeftY=\(leftStickY) RightY=\(rightStickY)", level: .debug)
+        if config.debug && (leftValue > 0 || rightValue > 0 || l1Pressed || r1Pressed || l3Pressed || r3Pressed || aPressed || bPressed || xPressed || yPressed || startState.pressed || selectState.pressed || dpadState.upPressed || dpadState.downPressed || dpadState.leftPressed || dpadState.rightPressed || abs(rightStickX) > scrollDeadzone || abs(rightStickY) > scrollDeadzone || abs(leftStickX) > scrollDeadzone || abs(leftStickY) > scrollDeadzone) {
+            AppLog.shared.log("Poll: L2=\(leftValue) R2=\(rightValue) L1=\(l1Pressed) R1=\(r1Pressed) L3=\(l3Pressed) R3=\(r3Pressed) A=\(aPressed) B=\(bPressed) X=\(xPressed) Y=\(yPressed) Start=\(startState.pressed) Select=\(selectState.pressed) DpadUp=\(dpadState.upPressed) DpadDown=\(dpadState.downPressed) DpadLeft=\(dpadState.leftPressed) DpadRight=\(dpadState.rightPressed) Left=(\(leftStickX),\(leftStickY)) Right=(\(rightStickX),\(rightStickY))", level: .debug)
         }
 
         handleTrigger(value: leftValue, isLeft: true)
@@ -349,7 +396,7 @@ final class ControllerMapper {
         handleDpadDown(value: dpadState.downValue, pressed: dpadState.downPressed)
         handleDpadLeft(value: dpadState.leftValue, pressed: dpadState.leftPressed)
         handleDpadRight(value: dpadState.rightValue, pressed: dpadState.rightPressed)
-        handleRightStickScroll(value: rightStickY)
+        handleRightStickInput(x: rightStickX, y: rightStickY)
         handleLeftStickInput(x: leftStickX, y: leftStickY)
     }
 
@@ -362,10 +409,20 @@ final class ControllerMapper {
                 if config.debug {
                     AppLog.shared.log("Input: L2 pressed (value=\(value))", level: .debug)
                 }
-                performAction(mappingStore.action(for: .l2), input: .l2, value: value)
+                let action = mappingStore.action(for: .l2)
+                if let button = mouseButton(for: action) {
+                    leftTriggerMouseButton = button
+                    sendMouseButton(button, isDown: true)
+                } else {
+                    performAction(action, input: .l2, value: value)
+                }
             } else if value < triggerReleaseThreshold {
                 if config.debug && leftTriggerPressed {
                     AppLog.shared.log("Input: L2 released (value=\(value))", level: .debug)
+                }
+                if let button = leftTriggerMouseButton {
+                    sendMouseButton(button, isDown: false)
+                    leftTriggerMouseButton = nil
                 }
                 leftTriggerPressed = false
             }
@@ -375,10 +432,20 @@ final class ControllerMapper {
                 if config.debug {
                     AppLog.shared.log("Input: R2 pressed (value=\(value))", level: .debug)
                 }
-                performAction(mappingStore.action(for: .r2), input: .r2, value: value)
+                let action = mappingStore.action(for: .r2)
+                if let button = mouseButton(for: action) {
+                    rightTriggerMouseButton = button
+                    sendMouseButton(button, isDown: true)
+                } else {
+                    performAction(action, input: .r2, value: value)
+                }
             } else if value < triggerReleaseThreshold {
                 if config.debug && rightTriggerPressed {
                     AppLog.shared.log("Input: R2 released (value=\(value))", level: .debug)
+                }
+                if let button = rightTriggerMouseButton {
+                    sendMouseButton(button, isDown: false)
+                    rightTriggerMouseButton = nil
                 }
                 rightTriggerPressed = false
             }
@@ -678,15 +745,19 @@ final class ControllerMapper {
     }
 
     private func handleRightStickScroll(value: Float) {
+        handleRightStickInput(x: 0, y: value)
+    }
+
+    private func handleRightStickInput(x: Float, y: Float) {
         if notificationBrowserController.isVisible {
-            notificationBrowserController.updateAxis(y: CGFloat(value))
+            notificationBrowserController.updateAxis(y: CGFloat(y))
             return
         }
         if hotCommandController.isVisible {
-            hotCommandController.updateAxis(y: CGFloat(value))
+            hotCommandController.updateAxis(y: CGFloat(y))
             return
         }
-        handleStickScroll(input: .rightStickY, value: value)
+        handleStick(input: .rightStickY, x: x, y: y)
     }
 
     private func handleLeftStickInput(x: Float, y: Float) {
@@ -702,11 +773,21 @@ final class ControllerMapper {
             radialMenuController.updateDirection(x: CGFloat(x), y: CGFloat(y))
             return
         }
-        handleStickScroll(input: .leftStickY, value: y)
+        handleStick(input: .leftStickY, x: x, y: y)
     }
 
     private var isControllerOverlayVisible: Bool {
         notificationBrowserController.isVisible || hotCommandController.isVisible || radialMenuController.isVisible
+    }
+
+    private func handleStick(input: ControlInput, x: Float, y: Float) {
+        guard shouldHandleInput(input) else { return }
+        let action = mappingStore.action(for: input)
+        if action == .mouseMove {
+            sendMouseMove(x: x, y: y)
+            return
+        }
+        handleStickScroll(input: input, value: y)
     }
 
     private func handleStickScroll(input: ControlInput, value: Float) {
@@ -816,6 +897,90 @@ final class ControllerMapper {
         event?.post(tap: .cghidEventTap)
     }
 
+    private func mouseButton(for action: MappingAction) -> CGMouseButton? {
+        switch action {
+        case .primaryClick:
+            return .left
+        case .secondaryClick:
+            return .right
+        default:
+            return nil
+        }
+    }
+
+    private func sendMouseButton(_ button: CGMouseButton, isDown: Bool) {
+        guard let source = CGEventSource(stateID: .hidSystemState),
+              let location = CGEvent(source: nil)?.location else { return }
+        let type: CGEventType
+        switch (button, isDown) {
+        case (.left, true): type = .leftMouseDown
+        case (.left, false): type = .leftMouseUp
+        case (.right, true): type = .rightMouseDown
+        case (.right, false): type = .rightMouseUp
+        default: return
+        }
+        CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: button)?.post(tap: .cghidEventTap)
+        if button == .left {
+            primaryMouseButtonDown = isDown
+        } else if button == .right {
+            secondaryMouseButtonDown = isDown
+        }
+    }
+
+    private func sendMouseClick(_ button: CGMouseButton) {
+        sendMouseButton(button, isDown: true)
+        sendMouseButton(button, isDown: false)
+    }
+
+    private func sendMouseMove(x: Float, y: Float) {
+        let dx = pointerDelta(x)
+        let dy = pointerDelta(y)
+        guard dx != 0 || dy != 0,
+              let source = CGEventSource(stateID: .hidSystemState),
+              let location = CGEvent(source: nil)?.location else { return }
+        let target = CGPoint(x: location.x + dx, y: location.y - dy)
+        let type: CGEventType
+        let button: CGMouseButton
+        if primaryMouseButtonDown {
+            type = .leftMouseDragged
+            button = .left
+        } else if secondaryMouseButtonDown {
+            type = .rightMouseDragged
+            button = .right
+        } else {
+            type = .mouseMoved
+            button = .left
+        }
+        CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: target, mouseButton: button)?.post(tap: .cghidEventTap)
+    }
+
+    private func pointerDelta(_ value: Float) -> CGFloat {
+        let magnitude = abs(value)
+        guard magnitude > pointerDeadzone else { return 0 }
+        let normalized = (magnitude - pointerDeadzone) / (1 - pointerDeadzone)
+        let curved = normalized * normalized
+        return CGFloat(value < 0 ? -curved : curved) * pointerSensitivity.maxStep
+    }
+
+    private func toggleProfile() {
+        let defaults = UserDefaults.standard
+        let storedProfile = defaults.string(forKey: MappingProfile.currentProfileKey).flatMap(MappingProfile.init(rawValue:))
+        let currentProfile = storedProfile ?? MappingProfile.current(defaults: defaults) ?? .codex
+        let targetProfile: MappingProfile = currentProfile == .mouse ? .codex : .mouse
+        targetProfile.apply(defaults: defaults)
+        defaults.synchronize()
+        mappingStore.notifyExternalChange()
+        DistributedNotificationCenter.default().post(name: ConfigCLI.notificationName, object: nil, userInfo: nil)
+        AppLog.shared.log("Switched profile: \(currentProfile.displayName) -> \(targetProfile.displayName)", level: .info)
+    }
+
+    private func cyclePointerSensitivity() {
+        pointerSensitivity = pointerSensitivity.next
+        UserDefaults.standard.set(pointerSensitivity.rawValue, forKey: PointerSensitivity.defaultsKey)
+        UserDefaults.standard.synchronize()
+        AppLog.shared.log("Pointer sensitivity: \(pointerSensitivity.displayName)", level: .info)
+    }
+
     private func performAction(_ action: MappingAction, input: ControlInput, value: Float) {
         if config.debug {
             AppLog.shared.log("Action: \(input.label) -> \(action.label) (enabled=\(isEnabled))", level: .debug)
@@ -885,6 +1050,16 @@ final class ControllerMapper {
             runCommand(command)
         case .insertText(let text):
             sendText(text, label: label, diagnosticKey: diagnosticKey)
+        case .mouseMove:
+            break
+        case .primaryClick:
+            sendMouseClick(.left)
+        case .secondaryClick:
+            sendMouseClick(.right)
+        case .toggleProfile:
+            toggleProfile()
+        case .cyclePointerSensitivity:
+            cyclePointerSensitivity()
         case .scrollY:
             if abs(value) < scrollDeadzone { return }
             let scaled = Int32(value * Float(scrollMaxStep))
@@ -1044,6 +1219,14 @@ final class ControllerMapper {
     }
 
     private func resetPressedState() {
+        if let button = leftTriggerMouseButton {
+            sendMouseButton(button, isDown: false)
+            leftTriggerMouseButton = nil
+        }
+        if let button = rightTriggerMouseButton {
+            sendMouseButton(button, isDown: false)
+            rightTriggerMouseButton = nil
+        }
         leftTriggerPressed = false
         rightTriggerPressed = false
         leftShoulderPressed = false

@@ -19,6 +19,7 @@ private struct RadialProfileItem {
 
 enum MappingProfile: String, CaseIterable {
     case codex
+    case mouse
 
     static let currentProfileKey = "mashdeck.profile.current"
 
@@ -26,6 +27,8 @@ enum MappingProfile: String, CaseIterable {
         switch self {
         case .codex:
             return "Codex"
+        case .mouse:
+            return "Mouse Mode"
         }
     }
 
@@ -33,6 +36,8 @@ enum MappingProfile: String, CaseIterable {
         switch self {
         case .codex:
             return "Default Codex desktop shortcuts"
+        case .mouse:
+            return "Sticks move the pointer; triggers click"
         }
     }
 
@@ -49,6 +54,8 @@ enum MappingProfile: String, CaseIterable {
         switch normalized {
         case "codex", "codexapp":
             return .codex
+        case "mouse", "mousemode", "pointer":
+            return .mouse
         default:
             return nil
         }
@@ -115,7 +122,7 @@ enum MappingProfile: String, CaseIterable {
                 .l1: combo("[", [.command, .shift]),
                 .r1: combo("]", [.command, .shift]),
                 .l3: .radialMenu,
-                .r3: .none,
+                .r3: .toggleProfile,
                 .start: combo("Return", []),
                 .select: .hotCommandsMenu,
                 .dpadUp: combo("G", [.command]),
@@ -125,12 +132,33 @@ enum MappingProfile: String, CaseIterable {
                 .leftStickY: .scrollY,
                 .rightStickY: .scrollY
             ]
+        case .mouse:
+            return [
+                .a: .none,
+                .b: .none,
+                .x: .none,
+                .y: .none,
+                .l2: .primaryClick,
+                .r2: .secondaryClick,
+                .l1: .none,
+                .r1: .none,
+                .l3: .none,
+                .r3: .toggleProfile,
+                .start: .none,
+                .select: .cyclePointerSensitivity,
+                .dpadUp: .none,
+                .dpadDown: .none,
+                .dpadLeft: .none,
+                .dpadRight: .none,
+                .leftStickY: .mouseMove,
+                .rightStickY: .mouseMove
+            ]
         }
     }
 
     private var hotCommands: [HotCommandItem] {
         switch self {
-        case .codex:
+        case .codex, .mouse:
             return [
                 HotCommandItem(label: "Command Menu", action: combo("K", [.command])),
                 HotCommandItem(label: "Settings", action: combo(",", [.command])),
@@ -156,7 +184,7 @@ enum MappingProfile: String, CaseIterable {
 
     private var radialItems: [RadialProfileItem] {
         switch self {
-        case .codex:
+        case .codex, .mouse:
             return [
                 RadialProfileItem(.north, label: "Command", icon: "K", color: .systemBlue, action: combo("K", [.command])),
                 RadialProfileItem(.northEast, label: "New Thread", icon: "N", color: .systemMint, action: combo("N", [.command])),

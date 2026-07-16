@@ -11,6 +11,11 @@ enum MappingAction: Equatable {
     case notificationBrowser
     case command(String)
     case insertText(String)
+    case mouseMove
+    case primaryClick
+    case secondaryClick
+    case toggleProfile
+    case cyclePointerSensitivity
     case scrollY
     case none
 
@@ -46,6 +51,16 @@ enum MappingAction: Equatable {
             }
             let clipped = trimmed.count > 36 ? String(trimmed.prefix(36)) + "…" : trimmed
             return "Insert Text: \(clipped)"
+        case .mouseMove:
+            return "Move Pointer"
+        case .primaryClick:
+            return "Primary Click"
+        case .secondaryClick:
+            return "Secondary Click"
+        case .toggleProfile:
+            return "Switch Codex / Mouse Mode"
+        case .cyclePointerSensitivity:
+            return "Cycle Pointer Sensitivity"
         case .scrollY:
             return "Scroll (variable speed)"
         case .none:
@@ -75,6 +90,16 @@ enum MappingAction: Equatable {
             return "command:\(Self.encodeCommand(command))"
         case .insertText(let text):
             return "text:\(Self.encodeText(text))"
+        case .mouseMove:
+            return "mouseMove"
+        case .primaryClick:
+            return "primaryClick"
+        case .secondaryClick:
+            return "secondaryClick"
+        case .toggleProfile:
+            return "toggleProfile"
+        case .cyclePointerSensitivity:
+            return "cyclePointerSensitivity"
         case .scrollY:
             return "scrollY"
         case .none:
@@ -121,6 +146,16 @@ enum MappingAction: Equatable {
             return .hotCommandsMenu
         case "notificationBrowser":
             return .notificationBrowser
+        case "mouseMove":
+            return .mouseMove
+        case "primaryClick":
+            return .primaryClick
+        case "secondaryClick":
+            return .secondaryClick
+        case "toggleProfile":
+            return .toggleProfile
+        case "cyclePointerSensitivity":
+            return .cyclePointerSensitivity
         default:
             break
         }

@@ -388,6 +388,11 @@ private enum MappingKind: String {
     case notificationBrowser
     case command
     case insertText
+    case mouseMove
+    case primaryClick
+    case secondaryClick
+    case toggleProfile
+    case cyclePointerSensitivity
     case scrollY
     case none
 
@@ -413,6 +418,16 @@ private enum MappingKind: String {
             return "Shell Command"
         case .insertText:
             return "Insert Text"
+        case .mouseMove:
+            return "Move Pointer"
+        case .primaryClick:
+            return "Primary Click"
+        case .secondaryClick:
+            return "Secondary Click"
+        case .toggleProfile:
+            return "Switch Profile"
+        case .cyclePointerSensitivity:
+            return "Cycle Pointer Sensitivity"
         case .scrollY:
             return "Scroll"
         case .none:
@@ -432,6 +447,11 @@ private enum MappingKind: String {
         case .notificationBrowser: return ""
         case .command: return ""
         case .insertText: return ""
+        case .mouseMove: return ""
+        case .primaryClick: return ""
+        case .secondaryClick: return ""
+        case .toggleProfile: return ""
+        case .cyclePointerSensitivity: return ""
         case .scrollY: return ""
         case .none: return ""
         }
@@ -1296,9 +1316,9 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
 
     private func allowedKinds(for input: ControlInput) -> [MappingKind] {
         if input == .leftStickY || input == .rightStickY {
-            return [.scrollY, .none]
+            return [.mouseMove, .scrollY, .none]
         }
-        return [.combo, .command, .insertText, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .hotCommandsMenu, .notificationBrowser, .none]
+        return [.combo, .command, .insertText, .primaryClick, .secondaryClick, .toggleProfile, .cyclePointerSensitivity, .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .hotCommandsMenu, .notificationBrowser, .none]
     }
 
     private func allowedKindsForRadial() -> [MappingKind] {
@@ -1331,6 +1351,16 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return allowedKinds(for: input).contains(.command) ? .command : .none
         case .insertText:
             return allowedKinds(for: input).contains(.insertText) ? .insertText : .none
+        case .mouseMove:
+            return allowedKinds(for: input).contains(.mouseMove) ? .mouseMove : .none
+        case .primaryClick:
+            return allowedKinds(for: input).contains(.primaryClick) ? .primaryClick : .none
+        case .secondaryClick:
+            return allowedKinds(for: input).contains(.secondaryClick) ? .secondaryClick : .none
+        case .toggleProfile:
+            return allowedKinds(for: input).contains(.toggleProfile) ? .toggleProfile : .none
+        case .cyclePointerSensitivity:
+            return allowedKinds(for: input).contains(.cyclePointerSensitivity) ? .cyclePointerSensitivity : .none
         case .scrollY:
             return .scrollY
         case .none:
@@ -1350,7 +1380,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return .windowCycle
         case .toggleEnabled:
             return .toggleEnabled
-        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY:
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .mouseMove, .primaryClick, .secondaryClick, .toggleProfile, .cyclePointerSensitivity, .scrollY:
             return .none
         case .command:
             return .command
@@ -1373,7 +1403,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             return .windowCycle
         case .toggleEnabled:
             return .toggleEnabled
-        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY:
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .mouseMove, .primaryClick, .secondaryClick, .toggleProfile, .cyclePointerSensitivity, .scrollY:
             return .none
         case .command:
             return .command
@@ -1410,7 +1440,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             setCommandPlaceholder(for: .insertText, field: controls.commandField)
             setComboControlsEnabled(false, controls: controls)
             setCommandControlsEnabled(true, controls: controls)
-        case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .hotCommandsMenu, .notificationBrowser:
+        case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled, .radialMenu, .hotCommandsMenu, .notificationBrowser, .mouseMove, .primaryClick, .secondaryClick, .toggleProfile, .cyclePointerSensitivity:
             setComboControlsEnabled(false, controls: controls)
             setCommandControlsEnabled(false, controls: controls)
         case .scrollY:
@@ -1451,7 +1481,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled:
             setComboControlsEnabled(false, controls: controls)
             setCommandControlsEnabled(false, controls: controls)
-        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY, .none:
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .mouseMove, .primaryClick, .secondaryClick, .toggleProfile, .cyclePointerSensitivity, .scrollY, .none:
             setComboControlsEnabled(false, controls: controls)
             setCommandControlsEnabled(false, controls: controls)
         }
@@ -1486,7 +1516,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
         case .spaceLeft, .spaceRight, .windowCycle, .toggleEnabled:
             setComboControlsEnabled(false, keyField: controls.keyField, modifierButtons: controls.modifierButtons, comboStack: controls.comboStack)
             setCommandControlsEnabled(false, commandField: controls.commandField, commandStack: controls.commandStack)
-        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY, .none:
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .mouseMove, .primaryClick, .secondaryClick, .toggleProfile, .cyclePointerSensitivity, .scrollY, .none:
             setComboControlsEnabled(false, keyField: controls.keyField, modifierButtons: controls.modifierButtons, comboStack: controls.comboStack)
             setCommandControlsEnabled(false, commandField: controls.commandField, commandStack: controls.commandStack)
         }
@@ -1570,6 +1600,21 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             let text = controls.commandField.stringValue
             applyAction(.insertText(text), to: controls, input: input)
             pendingActions[input] = .insertText(text)
+        case .mouseMove:
+            applyAction(.mouseMove, to: controls, input: input)
+            pendingActions[input] = .mouseMove
+        case .primaryClick:
+            applyAction(.primaryClick, to: controls, input: input)
+            pendingActions[input] = .primaryClick
+        case .secondaryClick:
+            applyAction(.secondaryClick, to: controls, input: input)
+            pendingActions[input] = .secondaryClick
+        case .toggleProfile:
+            applyAction(.toggleProfile, to: controls, input: input)
+            pendingActions[input] = .toggleProfile
+        case .cyclePointerSensitivity:
+            applyAction(.cyclePointerSensitivity, to: controls, input: input)
+            pendingActions[input] = .cyclePointerSensitivity
         case .scrollY:
             applyAction(.scrollY, to: controls, input: input)
             pendingActions[input] = .scrollY
@@ -1608,7 +1653,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             let text = controls.commandField.stringValue
             applyRadialAction(.insertText(text), to: controls)
             radialPendingActions[selectedRadialDirection] = .insertText(text)
-        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY:
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .mouseMove, .primaryClick, .secondaryClick, .toggleProfile, .cyclePointerSensitivity, .scrollY:
             applyRadialAction(.none, to: controls)
             radialPendingActions[selectedRadialDirection] = MappingAction.none
         case .none:
@@ -1648,7 +1693,7 @@ final class MappingsViewController: NSViewController, NSTextFieldDelegate {
             let text = controls.commandField.stringValue
             applyHotAction(.insertText(text), to: controls)
             hotPendingItems[index].action = .insertText(text)
-        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .scrollY:
+        case .radialMenu, .hotCommandsMenu, .notificationBrowser, .mouseMove, .primaryClick, .secondaryClick, .toggleProfile, .cyclePointerSensitivity, .scrollY:
             applyHotAction(.none, to: controls)
             hotPendingItems[index].action = .none
         case .none:

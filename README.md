@@ -28,6 +28,7 @@ under "Profiles" or from the CLI:
 ```sh
 controller-mapper config profiles
 controller-mapper config profile codex
+controller-mapper config profile mouse
 ```
 
 ### Codex
@@ -43,7 +44,7 @@ Direct controller mappings:
 - L2 / R2 -> Cmd + [ / Cmd + ] (navigate back/forward)
 - L1 / R1 -> Cmd + Shift + [ / Cmd + Shift + ] (previous/next thread)
 - L3 -> Radial Menu
-- R3 -> None
+- R3 -> Switch between Codex and Mouse Mode
 - Start -> Return (submit/send)
 - Select -> Hot Commands menu with the full Codex shortcut set
 - Dpad Up / Down -> Cmd + G / Cmd + F (search threads / find in thread)
@@ -61,6 +62,21 @@ Radial menu slots:
 - South West -> Cmd + Option + B (toggle diff panel)
 - West -> Cmd + B (toggle sidebar)
 - North West -> F20 (dictation)
+
+### Mouse Mode
+
+Mouse Mode turns either thumbstick into a variable-speed pointer control:
+
+- Left Stick / Right Stick -> Move pointer
+- L2 -> Primary mouse button
+- R2 -> Secondary mouse button
+- R3 -> Switch between Mouse Mode and Codex
+- Select / Options -> Cycle sensitivity: Low, Normal, Fast, Turbo
+
+The trigger mappings hold the corresponding mouse button until the trigger is
+released, so they support both normal clicks and click-dragging.
+Mouse Mode starts at Fast sensitivity, which is substantially quicker than the
+original pointer speed. The sensitivity selection is remembered across launches.
 
 ## Radial Menu (Eight Directions)
 

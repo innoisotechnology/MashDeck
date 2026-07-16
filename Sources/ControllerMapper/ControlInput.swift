@@ -38,8 +38,8 @@ enum ControlInput: String, CaseIterable, Codable {
         case .dpadDown: return "Dpad Down"
         case .dpadLeft: return "Dpad Left"
         case .dpadRight: return "Dpad Right"
-        case .leftStickY: return "Left Stick Y"
-        case .rightStickY: return "Right Stick Y"
+        case .leftStickY: return "Left Stick"
+        case .rightStickY: return "Right Stick"
         }
     }
 }
